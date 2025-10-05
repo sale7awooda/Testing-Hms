@@ -68,7 +68,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     try {
       final dio = Dio();
       final response = await dio.get(
-        'http://localhost:5000/api/health',
+        'http://localhost:5001/api/health',
         options: Options(receiveTimeout: const Duration(seconds: 3)),
       );
       if (mounted) {
@@ -92,7 +92,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         ),
         child: Center(
           child: SingleChildScrollView(
-            padding: AppSpacing.paddingLG,
+            padding: AppSpacing.horizontalLG,
             child: ConstrainedBox(
               constraints: BoxConstraints(
                 maxWidth: AppLayout.getContainerMaxWidth(context),
@@ -269,14 +269,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           child: Icon(
             Icons.medical_services,
             color: AppColors.white,
-            size: isMobile ? 36 : 44,
+            size: isMobile ? 44 : 56,
           ),
         ),
-        SizedBox(height: AppSpacing.lg),
+        SizedBox(height: AppSpacing.md),
         
         // Title
         Text(
-          'Hospital Management',
+          'Hospital Management \nSystem',
           style: AppLayout.responsiveHeading1(context).copyWith(
             color: AppColors.white,
           ),
@@ -290,7 +290,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           style: AppTextStyles.bodyLarge.copyWith(
             color: AppColors.white.withValues(alpha:0.8),
           ),
-        ),
+        ),SizedBox(height: AppSpacing.sm),
       ],
     );
   }

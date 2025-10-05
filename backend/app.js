@@ -16,7 +16,8 @@ const reportsRoutes = require('./routes/reports');
 const settingsRoutes = require('./routes/settings');
 
 const app = express();
-const PORT = process.env.PORT || 5000;
+// const PORT = process.env.PORT || 5000;
+const PORT = process.env.PORT || 5001; // Change to 5001 or any available port
 
 // Get local network IPs dynamically
 const os = require('os');

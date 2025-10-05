@@ -194,7 +194,7 @@ class AppTheme {
       ),
       
       // Card Theme
-      cardTheme: const CardTheme(
+      cardTheme: const CardThemeData(
         color: AppColors.cardBackground,
         elevation: 4,
         shape: RoundedRectangleBorder(
@@ -277,7 +277,7 @@ class AppTheme {
       ),
       
       // Dialog Theme
-      dialogTheme: const DialogTheme(
+      dialogTheme: const DialogThemeData(
         backgroundColor: AppColors.dialogBackground,
         shape: RoundedRectangleBorder(
           borderRadius: AppBorderRadius.borderRadiusXL,
