@@ -21,32 +21,25 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
 
     return Scaffold(
       drawer: isMobile ? const SideMenu() : null,
-      body: Row(
-        children: [
-          if (!isMobile) const SideMenu(),
-          Expanded(
-            child: Container(
-              decoration: BoxDecoration(
-                gradient: AppColors.primaryGradient,
+      body: Container(
+        decoration: BoxDecoration(
+          gradient: AppColors.primaryGradient,
+        ),
+        child: Padding(
+          padding: _getContentPadding(screenSize.width),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _buildHeader(isMobile, isTablet),
+              SizedBox(height: _getHeaderSpacing(screenSize.height)),
+              _buildStatsGrid(context, isMobile, isTablet),
+              SizedBox(height: _getGridSpacing(screenSize.height)),
+              Expanded(
+                child: _buildContent(context, isMobile, isTablet),
               ),
-              child: Padding(
-                padding: _getContentPadding(screenSize.width),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _buildHeader(isMobile, isTablet),
-                    SizedBox(height: _getHeaderSpacing(screenSize.height)),
-                    _buildStatsGrid(context, isMobile, isTablet),
-                    SizedBox(height: _getGridSpacing(screenSize.height)),
-                    Expanded(
-                      child: _buildContent(context, isMobile, isTablet),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -74,7 +67,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
       children: [
         if (isMobile)
           IconButton(
-            icon: Icon(Icons.menu, color: AppColors.white, size: isMobile ? 24 : 28),
+            icon: Icon(Icons.menu,
+                color: AppColors.white, size: isMobile ? 24 : 28),
             onPressed: () => Scaffold.of(context).openDrawer(),
           ),
         Expanded(
@@ -124,7 +118,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
 
   Widget _buildStatsGrid(BuildContext context, bool isMobile, bool isTablet) {
     final crossAxisCount = _getCrossAxisCount(context);
-    
+
     return GridView.count(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
@@ -194,7 +188,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
   Widget _buildContent(BuildContext context, bool isMobile, bool isTablet) {
     return Card(
       elevation: isMobile ? 4 : 8,
-      shape: RoundedRectangleBorder(borderRadius: AppBorderRadius.borderRadiusXL),
+      shape:
+          RoundedRectangleBorder(borderRadius: AppBorderRadius.borderRadiusXL),
       child: Padding(
         padding: isMobile ? const EdgeInsets.all(16) : const EdgeInsets.all(24),
         child: Column(
@@ -202,14 +197,17 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           children: [
             Row(
               children: [
-                Icon(Icons.analytics_outlined, color: AppColors.primary, size: isMobile ? 20 : 24),
+                Icon(Icons.analytics_outlined,
+                    color: AppColors.primary, size: isMobile ? 20 : 24),
                 SizedBox(width: isMobile ? 8 : 12),
-                Text('reports_analytics'.tr(), style: _getContentTitleStyle(isMobile)),
+                Text('reports_analytics'.tr(),
+                    style: _getContentTitleStyle(isMobile)),
                 const Spacer(),
                 if (!isMobile)
                   ElevatedButton.icon(
                     onPressed: () {},
-                    icon: Icon(Icons.add_chart_outlined, size: isMobile ? 16 : 20),
+                    icon: Icon(Icons.add_chart_outlined,
+                        size: isMobile ? 16 : 20),
                     label: Text('generate'.tr()),
                   ),
               ],
@@ -220,16 +218,19 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(Icons.analytics_outlined, size: 64, color: AppColors.grey400),
+                    Icon(Icons.analytics_outlined,
+                        size: 64, color: AppColors.grey400),
                     SizedBox(height: 16),
                     Text(
                       'Reports & Analytics Dashboard',
-                      style: AppTextStyles.heading3.copyWith(color: AppColors.grey600),
+                      style: AppTextStyles.heading3
+                          .copyWith(color: AppColors.grey600),
                     ),
                     SizedBox(height: 8),
                     Text(
                       'Generate comprehensive hospital reports and analytics',
-                      style: AppTextStyles.body.copyWith(color: AppColors.grey400),
+                      style:
+                          AppTextStyles.body.copyWith(color: AppColors.grey400),
                       textAlign: TextAlign.center,
                     ),
                     SizedBox(height: 24),
@@ -250,7 +251,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
   }
 
   TextStyle _getContentTitleStyle(bool isMobile) {
-    return isMobile 
+    return isMobile
         ? AppTextStyles.heading4.copyWith(color: AppColors.grey800)
         : AppTextStyles.heading3.copyWith(color: AppColors.grey800);
   }
@@ -277,41 +278,64 @@ class _StatCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Card(
       elevation: 4,
-      shape: RoundedRectangleBorder(borderRadius: AppBorderRadius.borderRadiusLG),
+      shape:
+          RoundedRectangleBorder(borderRadius: AppBorderRadius.borderRadiusLG),
       child: Container(
         decoration: BoxDecoration(
           gradient: gradient,
           borderRadius: AppBorderRadius.borderRadiusLG,
         ),
         child: Padding(
-          padding: isMobile ? const EdgeInsets.all(16) : const EdgeInsets.all(20),
+          padding:
+              isMobile ? const EdgeInsets.all(10) : const EdgeInsets.all(15),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.2),
-                  borderRadius: AppBorderRadius.borderRadiusMD,
-                ),
-                child: Icon(icon, color: Colors.white, size: isMobile ? 22 : 26),
-              ),
-              SizedBox(height: isMobile ? 12 : 16),
-              Text(
-                value,
-                style: (isMobile ? AppTextStyles.heading3 : AppTextStyles.heading2).copyWith(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              SizedBox(height: isMobile ? 4 : 6),
+              // Title
               Text(
                 title,
                 style: AppTextStyles.bodySmall.copyWith(
                   color: Colors.white.withValues(alpha: 0.9),
                   fontSize: isMobile ? 12 : 14,
                 ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              SizedBox(height: isMobile ? 8 : 10),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  // Icon with background
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.2),
+                      borderRadius: AppBorderRadius.borderRadiusMD,
+                    ),
+                    child: Icon(
+                      icon,
+                      color: Colors.white,
+                      size: isMobile ? 22 : 26,
+                    ),
+                  ), // Value
+                  Center(
+                    child: Text(
+                      value,
+                      style: (isMobile
+                              ? AppTextStyles.heading3
+                              : AppTextStyles.heading2)
+                          .copyWith(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: isMobile ? 20 : 24,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  )
+                ],
               ),
             ],
           ),

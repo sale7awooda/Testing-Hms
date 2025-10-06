@@ -22,40 +22,30 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     return Scaffold(
       // Mobile drawer
       drawer: isMobile ? const SideMenu() : null,
-      body: Row(
-        children: [
-          // Side Menu - Hidden on mobile, shown in drawer
-          if (!isMobile) const SideMenu(),
+      body: Container(
+        decoration: BoxDecoration(
+          gradient: AppColors.primaryGradient,
+        ),
+        child: Padding(
+          padding: _getContentPadding(screenSize.width),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Header Section
+              _buildHeader(isMobile, isTablet),
+              SizedBox(height: _getHeaderSpacing(screenSize.height)),
 
-          // Main Content
-          Expanded(
-            child: Container(
-              decoration: BoxDecoration(
-                gradient: AppColors.primaryGradient,
+              // Stats Grid
+              _buildStatsGrid(context, isMobile, isTablet),
+              SizedBox(height: _getGridSpacing(screenSize.height)),
+
+              // Recent Activity & Quick Actions
+              Expanded(
+                child: _buildContentRow(isMobile, isTablet, screenSize.width),
               ),
-              child: Padding(
-                padding: _getContentPadding(screenSize.width),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Header Section
-                    _buildHeader(isMobile, isTablet),
-                    SizedBox(height: _getHeaderSpacing(screenSize.height)),
-
-                    // Stats Grid
-                    _buildStatsGrid(context, isMobile, isTablet),
-                    SizedBox(height: _getGridSpacing(screenSize.height)),
-
-                    // Recent Activity & Quick Actions
-                    Expanded(
-                      child: _buildContentRow(isMobile, isTablet, screenSize.width),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -108,11 +98,13 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           Row(
             children: [
               IconButton(
-                icon: Icon(Icons.notifications_outlined, color: AppColors.white),
+                icon:
+                    Icon(Icons.notifications_outlined, color: AppColors.white),
                 onPressed: () {},
               ),
               IconButton(
-                icon: Icon(Icons.account_circle_outlined, color: AppColors.white),
+                icon:
+                    Icon(Icons.account_circle_outlined, color: AppColors.white),
                 onPressed: () {},
               ),
             ],
@@ -252,7 +244,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           // Recent Activity Card
           _buildRecentActivityCard(true),
           const SizedBox(height: 16),
-          
+
           // Quick Actions Card
           _buildQuickActionsCard(true),
         ],
@@ -269,9 +261,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           flex: isTablet ? 2 : 3,
           child: _buildRecentActivityCard(false),
         ),
-        
+
         SizedBox(width: isTablet ? 16 : 24),
-        
+
         // Quick Actions Card
         Expanded(
           flex: isTablet ? 1 : 2,
@@ -302,9 +294,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 SizedBox(width: isMobile ? 8 : 12),
                 Text(
                   'recent_activity'.tr(),
-                  style: isMobile 
-                      ? AppTextStyles.heading3.copyWith(color: AppColors.grey800)
-                      : AppTextStyles.heading2.copyWith(color: AppColors.grey800),
+                  style: isMobile
+                      ? AppTextStyles.heading3
+                          .copyWith(color: AppColors.grey800)
+                      : AppTextStyles.heading2
+                          .copyWith(color: AppColors.grey800),
                 ),
               ],
             ),
@@ -379,8 +373,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 Text(
                   'quick_actions'.tr(),
                   style: isMobile
-                      ? AppTextStyles.heading3.copyWith(color: AppColors.grey800)
-                      : AppTextStyles.heading2.copyWith(color: AppColors.grey800),
+                      ? AppTextStyles.heading3
+                          .copyWith(color: AppColors.grey800)
+                      : AppTextStyles.heading2
+                          .copyWith(color: AppColors.grey800),
                 ),
               ],
             ),
@@ -467,24 +463,13 @@ class _StatCard extends StatelessWidget {
           borderRadius: AppBorderRadius.borderRadiusLG,
         ),
         child: Padding(
-          padding: isMobile ? const EdgeInsets.all(10) : const EdgeInsets.all(15),
+          padding:
+              isMobile ? const EdgeInsets.all(10) : const EdgeInsets.all(15),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(children: [// Icon with background
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.2),
-                  borderRadius: AppBorderRadius.borderRadiusMD,
-                ),
-                child: Icon(
-                  icon,
-                  color: Colors.white,
-                  size: isMobile ? 22 : 26,
-                ),
-              ),SizedBox(width: 15),// Title
+              // Title
               Text(
                 title,
                 style: AppTextStyles.bodySmall.copyWith(
@@ -493,24 +478,42 @@ class _StatCard extends StatelessWidget {
                 ),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-              ),]),
-              SizedBox(height: isMobile ? 8 : 10),
-              
-              // Value
-              Center(
-                child: Text(
-                  value,
-                  style: (isMobile ? AppTextStyles.heading3 : AppTextStyles.heading2).copyWith(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                    fontSize: isMobile ? 20 : 24,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
               ),
-              SizedBox(height: isMobile ? 4 : 6),
-              
+              SizedBox(height: isMobile ? 8 : 10),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  // Icon with background
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.2),
+                      borderRadius: AppBorderRadius.borderRadiusMD,
+                    ),
+                    child: Icon(
+                      icon,
+                      color: Colors.white,
+                      size: isMobile ? 22 : 26,
+                    ),
+                  ), // Value
+                  Center(
+                    child: Text(
+                      value,
+                      style: (isMobile
+                              ? AppTextStyles.heading3
+                              : AppTextStyles.heading2)
+                          .copyWith(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: isMobile ? 20 : 24,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  )
+                ],
+              ),
             ],
           ),
         ),

@@ -21,11 +21,7 @@ class _LaboratoryScreenState extends ConsumerState<LaboratoryScreen> {
 
     return Scaffold(
       drawer: isMobile ? const SideMenu() : null,
-      body: Row(
-        children: [
-          if (!isMobile) const SideMenu(),
-          Expanded(
-            child: Container(
+      body: Container(
               decoration: BoxDecoration(
                 gradient: AppColors.primaryGradient,
               ),
@@ -45,9 +41,6 @@ class _LaboratoryScreenState extends ConsumerState<LaboratoryScreen> {
                 ),
               ),
             ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -284,34 +277,56 @@ class _StatCard extends StatelessWidget {
           borderRadius: AppBorderRadius.borderRadiusLG,
         ),
         child: Padding(
-          padding: isMobile ? const EdgeInsets.all(16) : const EdgeInsets.all(20),
+          padding:
+              isMobile ? const EdgeInsets.all(10) : const EdgeInsets.all(15),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.2),
-                  borderRadius: AppBorderRadius.borderRadiusMD,
-                ),
-                child: Icon(icon, color: Colors.white, size: isMobile ? 22 : 26),
-              ),
-              SizedBox(height: isMobile ? 12 : 16),
-              Text(
-                value,
-                style: (isMobile ? AppTextStyles.heading3 : AppTextStyles.heading2).copyWith(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              SizedBox(height: isMobile ? 4 : 6),
+              // Title
               Text(
                 title,
                 style: AppTextStyles.bodySmall.copyWith(
                   color: Colors.white.withValues(alpha: 0.9),
                   fontSize: isMobile ? 12 : 14,
                 ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              SizedBox(height: isMobile ? 8 : 10),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  // Icon with background
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.2),
+                      borderRadius: AppBorderRadius.borderRadiusMD,
+                    ),
+                    child: Icon(
+                      icon,
+                      color: Colors.white,
+                      size: isMobile ? 22 : 26,
+                    ),
+                  ), // Value
+                  Center(
+                    child: Text(
+                      value,
+                      style: (isMobile
+                              ? AppTextStyles.heading3
+                              : AppTextStyles.heading2)
+                          .copyWith(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: isMobile ? 20 : 24,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  )
+                ],
               ),
             ],
           ),

@@ -32,12 +32,24 @@ const initializeDefaultData = async () => {
     console.log('✅ Departments inserted');
 
     // Insert default admin user
-    console.log('👤 Creating admin user...');
+    console.log('👤 Creating Default users...');
     await runQuery(
       `INSERT OR IGNORE INTO users (username, password, full_name, role, is_active) 
-       VALUES ('admin', 'admin123', 'System Administrator', 'admin', 1)`
+       VALUES ('admin', 'admin123', 'Administrator', 'admin', 1)`
+    ); await runQuery(
+      `INSERT OR IGNORE INTO users (username, password, full_name, role, is_active) 
+       VALUES ('reception', 'Reception123', 'Reception', 'receptionist', 1)`
+    ); await runQuery(
+      `INSERT OR IGNORE INTO users (username, password, full_name, role, is_active) 
+       VALUES ('manager', 'Manager123', 'System Manager', 'manager', 1)`
+    ); await runQuery(
+      `INSERT OR IGNORE INTO users (username, password, full_name, role, is_active) 
+       VALUES ('labtech', 'Labtech123', 'labTech', 'labTech', 1)`
+    ); await runQuery(
+      `INSERT OR IGNORE INTO users (username, password, full_name, role, is_active) 
+       VALUES ('accountant', 'Accountant123', 'accountant', 'accountant', 1)`
     );
-    console.log('✅ Admin user created');
+    console.log('✅ Defailt users created');
 
     // Insert role permissions
     console.log('🔐 Setting up role permissions...');
@@ -58,10 +70,10 @@ const initializeDefaultData = async () => {
         dashboard: { view: true, create: false, edit: false, delete: false },
         patients: { view: true, create: true, edit: true, delete: false },
         appointments: { view: true, create: true, edit: true, delete: true },
-        clinics: { view: true, create: false, edit: false, delete: false },
+        clinics: { view: true, create: true, edit: true, delete: false },
         rooms: { view: true, create: false, edit: false, delete: false },
-        laboratory: { view: true, create: false, edit: false, delete: false },
-        billing: { view: true, create: true, edit: true, delete: false },
+        laboratory: { view: false, create: false, edit: false, delete: false },
+        billing: { view: false, create: false, edit: false, delete: false },
         hr: { view: false, create: false, edit: false, delete: false },
         reports: { view: true, create: false, edit: false, delete: false },
         settings: { view: false, create: false, edit: false, delete: false }
@@ -115,10 +127,10 @@ const initializeDefaultData = async () => {
     // Insert default system settings
     console.log('⚙️ Configuring system settings...');
     const systemSettings = {
-      hospitalName: 'General Hospital',
-      hospitalAddress: '123 Medical Center, City, Country',
+      hospitalName: 'All Care Hospital',
+      hospitalAddress: 'Main Market,Atbara City,River Nile State',
       hospitalPhone: '+1234567890',
-      hospitalEmail: 'info@generalhospital.com',
+      hospitalEmail: 'info@allcare.com',
       workingHours: {
         morning: { start: '08:00', end: '16:00' },
         evening: { start: '16:00', end: '00:00' },
@@ -126,7 +138,7 @@ const initializeDefaultData = async () => {
       },
       billingSettings: {
         taxRate: 0.0,
-        currency: 'USD',
+        currency: 'SDG',
         paymentMethods: ['cash', 'online_banking']
       },
       labSettings: {

@@ -26,43 +26,50 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   void initState() {
     super.initState();
     _checkServerStatus();
+    _loadStoredUser();
   }
-
+  void _loadStoredUser() {
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    final auth = ref.read(authProvider);
+    auth.loadStoredUser(ref);
+  });
+}
   Future<void> _login() async {
-    if (!_formKey.currentState!.validate()) return;
+  if (!_formKey.currentState!.validate()) return;
 
-    setState(() {
-      _isLoading = true;
-      _errorMessage = '';
-    });
+  setState(() {
+    _isLoading = true;
+    _errorMessage = '';
+  });
 
-    try {
-      final auth = ref.read(authProvider);
-      final success = await auth.login(
-        _usernameController.text.trim(),
-        _passwordController.text,
-      );
+  try {
+    final auth = ref.read(authProvider);
+    final success = await auth.login(
+      _usernameController.text.trim(),
+      _passwordController.text,
+      ref, // Pass the ref to access providers
+    );
 
-      if (success && mounted) {
-        context.goNamed('dashboard');
-        debugPrint('Login successful - Navigated to dashboard');
-      } else {
-        setState(() {
-          _errorMessage = 'Invalid credentials. Please try again.';
-        });
-      }
-    } catch (e) {
-      debugPrint('Login error: $e');
+    if (success && mounted) {
+      context.go('/dashboard');
+      debugPrint('Login successful - Navigated to dashboard');
+    } else {
       setState(() {
-        _errorMessage = 'Connection failed. Please check if server is running.';
+        _errorMessage = 'Invalid credentials. Please try again.';
       });
-    } finally {
-      if (mounted) {
-        setState(() => _isLoading = false);
-      }
+    }
+  } catch (e) {
+    debugPrint('Login error: $e');
+    setState(() {
+      _errorMessage = 'Connection failed. Please check if server is running.';
+    });
+  } finally {
+    if (mounted) {
+      setState(() => _isLoading = false);
     }
   }
-
+}
+  
   Future<void> _checkServerStatus() async {
     try {
       final dio = Dio();
@@ -116,7 +123,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
                   // Footer Section
                   SizedBox(height: _getFooterSpacing(screenSize.height)),
-                  _buildFooter(),
+                  _buildFooter(isMobile, isTablet),
                 ],
               ),
             ),
@@ -238,17 +245,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         horizontal: isMobile ? 0 : (screenWidth * 0.05),
       ),
       child: Container(
-        // height: isMobile ? 360 :500,
         padding: EdgeInsets.all(isMobile ? 20 : 32),
         child: Form(
           key: _formKey,
-          child: Column(mainAxisSize: MainAxisSize.min,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
               // Error Message
               if (_errorMessage.isNotEmpty) ...[
                 _buildErrorMessage(),
                 SizedBox(height: isMobile ? 16 : 20),
               ],
+
               // Username Field
               TextFormField(
                 controller: _usernameController,
@@ -312,8 +320,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     shape: RoundedRectangleBorder(
                       borderRadius: AppBorderRadius.borderRadiusMD,
                     ),
-                    // Add shadow for better visual hierarchy
-                    shadowColor: AppColors.primary.withValues(alpha:0.3),
+                    shadowColor: AppColors.primary.withValues(alpha: 0.3),
                   ),
                   child: _isLoading
                       ? SizedBox(
@@ -357,15 +364,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       prefixIcon: Icon(icon, size: isMobile ? 20 : 24),
       border: OutlineInputBorder(
         borderRadius: AppBorderRadius.borderRadiusMD,
-        borderSide: BorderSide(color: AppColors.grey200),
+        borderSide: const BorderSide(color: AppColors.grey200),
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: AppBorderRadius.borderRadiusMD,
-        borderSide: BorderSide(color: AppColors.grey200),
+        borderSide: const BorderSide(color: AppColors.grey200),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: AppBorderRadius.borderRadiusMD,
-        borderSide: BorderSide(color: AppColors.primary, width: 2),
+        borderSide: const BorderSide(color: AppColors.primary, width: 2),
       ),
       filled: true,
       fillColor: AppColors.grey50,
@@ -375,6 +382,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       ),
       labelStyle: TextStyle(
         fontSize: isMobile ? 14 : 16,
+        color: AppColors.grey600,
       ),
     );
   }
@@ -411,7 +419,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     );
   }
 
-  Widget _buildFooter() {
+  Widget _buildFooter(bool isMobile, bool isTablet) {
     return Column(
       children: [
         // Server Status
@@ -444,9 +452,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           ),
         ),
 
-        // Demo credentials for larger screens (shown below server status)
+        // Demo credentials for larger screens
+        if (!isMobile) ...[
+          const SizedBox(height: 16),
+          _buildDemoCredentials(),
+        ],
+
+        // User roles info
         const SizedBox(height: 16),
-        _buildDemoCredentials(),
+        _buildUserRolesInfo(isMobile, isTablet),
       ],
     );
   }
@@ -468,13 +482,119 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             ),
           ),
           const SizedBox(height: 8),
-          Text(
-            'Username: admin\nPassword: admin123',
-            style: AppTextStyles.caption.copyWith(
-              color: AppColors.white.withValues(alpha: 0.8),
+          _buildUserCredentialsList(),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildUserCredentialsList() {
+    final users = [
+      {'username': 'admin', 'password': 'admin123', 'role': 'Administrator'},
+      {'username': 'reception', 'password': 'Reception123', 'role': 'Receptionist'},
+      {'username': 'manager', 'password': 'Manager123', 'role': 'Manager'},
+      {'username': 'labtech', 'password': 'Labtech123', 'role': 'Lab Technician'},
+      {'username': 'accountant', 'password': 'Accountant123', 'role': 'Accountant'},
+    ];
+
+    return Column(
+      children: users.map((user) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Expanded(
+              flex: 2,
+              child: Text(
+                '${user['username']}: ${user['password']}',
+                style: AppTextStyles.caption.copyWith(
+                  color: AppColors.white.withValues(alpha: 0.8),
+                ),
+              ),
             ),
-            textAlign: TextAlign.center,
+            Expanded(
+              flex: 1,
+              child: Text(
+                '(${user['role']})',
+                style: AppTextStyles.caption.copyWith(
+                  color: AppColors.white.withValues(alpha: 0.6),
+                  fontSize: 10,
+                ),
+                textAlign: TextAlign.right,
+              ),
+            ),
+          ],
+        ),
+      )).toList(),
+    );
+  }
+
+  Widget _buildUserRolesInfo(bool isMobile, bool isTablet) {
+    final roles = {
+      'Administrator': 'Full system access and management',
+      'Receptionist': 'Patient registration and appointments',
+      'Manager': 'Department management and oversight',
+      'Lab Technician': 'Laboratory tests and results',
+      'Accountant': 'Billing and financial management',
+    };
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.white.withValues(alpha: 0.05),
+        borderRadius: AppBorderRadius.borderRadiusMD,
+        border: Border.all(
+          color: AppColors.white.withValues(alpha: 0.1),
+        ),
+      ),
+      child: Column(
+        children: [
+          Text(
+            'User Roles & Permissions',
+            style: AppTextStyles.bodySmall.copyWith(
+              color: AppColors.white,
+              fontWeight: FontWeight.w600,
+            ),
           ),
+          const SizedBox(height: 8),
+          ...roles.entries.map((entry) => Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 6,
+                  height: 6,
+                  margin: const EdgeInsets.only(top: 6, right: 8),
+                  decoration: BoxDecoration(
+                    color: AppColors.primary,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                Expanded(
+                  child: RichText(
+                    text: TextSpan(
+                      children: [
+                        TextSpan(
+                          text: '${entry.key}: ',
+                          style: AppTextStyles.caption.copyWith(
+                            color: AppColors.white.withValues(alpha: 0.9),
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        TextSpan(
+                          text: entry.value,
+                          style: AppTextStyles.caption.copyWith(
+                            color: AppColors.white.withValues(alpha: 0.7),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          )),
         ],
       ),
     );

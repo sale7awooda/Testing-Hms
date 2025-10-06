@@ -1,17 +1,42 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hospital_management_client/features/appointments_screen.dart';
 import 'package:hospital_management_client/features/billing_screen.dart';
+import 'package:hospital_management_client/features/dasboard_screen.dart';
 import 'package:hospital_management_client/features/hr_screen.dart';
 import 'package:hospital_management_client/features/laboratory_screen.dart';
 import 'package:hospital_management_client/features/login_screen.dart';
-import 'package:hospital_management_client/features/dasboard_screen.dart';
+import 'package:hospital_management_client/features/operations_screen.dart';
 import 'package:hospital_management_client/features/patients_screen.dart';
 import 'package:hospital_management_client/features/reports_screen.dart';
+import 'package:hospital_management_client/features/rooms_screen.dart';
 import 'package:hospital_management_client/features/settings_screen.dart';
+import 'package:hospital_management_client/shared/widgets/side_menu.dart';
 
-// Placeholder screens for other routes - you'll need to create these
+class AppShell extends ConsumerStatefulWidget {
+  final Widget child;
+  const AppShell({super.key, required this.child});
 
+  @override
+  ConsumerState<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends ConsumerState<AppShell> {
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Row(
+        children: [
+          // Side Menu - will handle its own responsive behavior
+          const SideMenu(),
+          // Main content area
+          Expanded(child: widget.child),
+        ],
+      ),
+    );
+  }
+}
 
 class AppRoutes {
   static final GoRouter router = GoRouter(
@@ -30,69 +55,162 @@ class AppRoutes {
           child: const LoginScreen(),
         ),
       ),
-      GoRoute(
-        path: '/dashboard',
-        name: 'dashboard',
-        pageBuilder: (context, state) => MaterialPage(
-          key: state.pageKey,
-          child: const DashboardScreen(),
-        ),
-      ),
-      GoRoute(
-        path: '/patients',
-        name: 'patients',
-        pageBuilder: (context, state) => MaterialPage(
-          key: state.pageKey,
-          child: const PatientsScreen(),
-        ),
-      ),
-      GoRoute(
-        path: '/appointments',
-        name: 'appointments',
-        pageBuilder: (context, state) => MaterialPage(
-          key: state.pageKey,
-          child: const AppointmentsScreen(),
-        ),
-      ),
-      GoRoute(
-        path: '/laboratory',
-        name: 'laboratory',
-        pageBuilder: (context, state) => MaterialPage(
-          key: state.pageKey,
-          child: const LaboratoryScreen(),
-        ),
-      ),
-      GoRoute(
-        path: '/billing',
-        name: 'billing',
-        pageBuilder: (context, state) => MaterialPage(
-          key: state.pageKey,
-          child: const BillingScreen(),
-        ),
-      ),
-      GoRoute(
-        path: '/hr',
-        name: 'hr',
-        pageBuilder: (context, state) => MaterialPage(
-          key: state.pageKey,
-          child: const HrScreen(),
-        ),
-      ),
-      GoRoute(
-        path: '/reports',
-        name: 'reports',
-        pageBuilder: (context, state) => MaterialPage(
-          key: state.pageKey,
-          child: const ReportsScreen(),
-        ),
-      ),
-      GoRoute(
-        path: '/settings',
-        name: 'settings',
-        pageBuilder: (context, state) => MaterialPage(
-          key: state.pageKey,
-          child: const SettingsScreen(),
-        ),
+      ShellRoute(
+        builder: (context, state, child) {
+          return AppShell(child: child);
+        },
+        routes: [
+          GoRoute(
+            path: '/dashboard',
+            name: 'dashboard',
+            pageBuilder: (context, state) => CustomTransitionPage(
+              key: state.pageKey,
+              child: const DashboardScreen(),
+              transitionsBuilder:
+                  (context, animation, secondaryAnimation, child) {
+                return FadeTransition(
+                  opacity: animation,
+                  child: child,
+                );
+              },
+            ),
+          ),
+          GoRoute(
+            path: '/patients',
+            name: 'patients',
+            pageBuilder: (context, state) => CustomTransitionPage(
+              key: state.pageKey,
+              child: const PatientsScreen(),
+              transitionsBuilder:
+                  (context, animation, secondaryAnimation, child) {
+                return FadeTransition(
+                  opacity: animation,
+                  child: child,
+                );
+              },
+            ),
+          ),
+          GoRoute(
+            path: '/appointments',
+            name: 'appointments',
+            pageBuilder: (context, state) => CustomTransitionPage(
+              key: state.pageKey,
+              child: const AppointmentsScreen(),
+              transitionsBuilder:
+                  (context, animation, secondaryAnimation, child) {
+                return FadeTransition(
+                  opacity: animation,
+                  child: child,
+                );
+              },
+            ),
+          ),
+          GoRoute(
+            path: '/rooms',
+            name: 'rooms',
+            pageBuilder: (context, state) => CustomTransitionPage(
+              key: state.pageKey,
+              child: const RoomsScreen(),
+              transitionsBuilder:
+                  (context, animation, secondaryAnimation, child) {
+                return FadeTransition(
+                  opacity: animation,
+                  child: child,
+                );
+              },
+            ),
+          ),
+          GoRoute(
+            path: '/operations',
+            name: 'operations',
+            pageBuilder: (context, state) => CustomTransitionPage(
+              key: state.pageKey,
+              child: const OperationsScreen(),
+              transitionsBuilder:
+                  (context, animation, secondaryAnimation, child) {
+                return FadeTransition(
+                  opacity: animation,
+                  child: child,
+                );
+              },
+            ),
+          ),
+          GoRoute(
+            path: '/laboratory',
+            name: 'laboratory',
+            pageBuilder: (context, state) => CustomTransitionPage(
+              key: state.pageKey,
+              child: const LaboratoryScreen(),
+              transitionsBuilder:
+                  (context, animation, secondaryAnimation, child) {
+                return FadeTransition(
+                  opacity: animation,
+                  child: child,
+                );
+              },
+            ),
+          ),
+          GoRoute(
+            path: '/billing',
+            name: 'billing',
+            pageBuilder: (context, state) => CustomTransitionPage(
+              key: state.pageKey,
+              child: const BillingScreen(),
+              transitionsBuilder:
+                  (context, animation, secondaryAnimation, child) {
+                return FadeTransition(
+                  opacity: animation,
+                  child: child,
+                );
+              },
+            ),
+          ),
+          GoRoute(
+            path: '/hr',
+            name: 'hr',
+            pageBuilder: (context, state) => CustomTransitionPage(
+              key: state.pageKey,
+              child: const HrScreen(),
+              transitionsBuilder:
+                  (context, animation, secondaryAnimation, child) {
+                return FadeTransition(
+                  opacity: animation,
+                  child: child,
+                );
+              },
+            ),
+          ),
+          GoRoute(
+            path: '/reports',
+            name: 'reports',
+            pageBuilder: (context, state) => CustomTransitionPage(
+              key: state.pageKey,
+              child: const ReportsScreen(),
+              transitionsBuilder:
+                  (context, animation, secondaryAnimation, child) {
+                return FadeTransition(
+                  opacity: animation,
+                  child: child,
+                );
+              },
+            ),
+          ),
+          GoRoute(
+            path: '/settings',
+            name: 'settings',
+            pageBuilder: (context, state) => CustomTransitionPage(
+              key: state.pageKey,
+              child: const SettingsScreen(),
+              transitionsBuilder:
+                  (context, animation, secondaryAnimation, child) {
+                return FadeTransition(
+                  opacity: animation,
+                  child: child,
+                );
+              },
+            ),
+          ),
+        ],
       ),
     ],
     errorBuilder: (context, state) => Scaffold(
