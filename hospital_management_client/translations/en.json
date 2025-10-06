@@ -17,8 +17,8 @@
     "reports": "Reports",
     "settings": "Settings",
     "total_patients": "Total Patients",
-    "today_appointments": "Today's Appointments",
-    "pending_lab_tests": "Pending Lab Tests",
+    "today_appointments": "Today's \nAppointments",
+    "pending_lab_tests": "Pending \nLab Tests",
     "monthly_revenue": "Monthly Revenue",
     "recent_activity": "Recent Activity"
 }

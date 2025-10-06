@@ -1,57 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:hospital_management_client/features/auth/login_screen.dart';
-import 'package:hospital_management_client/features/dashboard/dasboard_screen.dart';
+import 'package:hospital_management_client/features/appointments_screen.dart';
+import 'package:hospital_management_client/features/billing_screen.dart';
+import 'package:hospital_management_client/features/hr_screen.dart';
+import 'package:hospital_management_client/features/laboratory_screen.dart';
+import 'package:hospital_management_client/features/login_screen.dart';
+import 'package:hospital_management_client/features/dasboard_screen.dart';
+import 'package:hospital_management_client/features/patients_screen.dart';
+import 'package:hospital_management_client/features/reports_screen.dart';
+import 'package:hospital_management_client/features/settings_screen.dart';
 
 // Placeholder screens for other routes - you'll need to create these
-class PatientsScreen extends StatelessWidget {
-  const PatientsScreen({super.key});
-  @override
-  Widget build(BuildContext context) =>
-      Scaffold(body: Center(child: Text('Patients Screen')));
-}
 
-class AppointmentsScreen extends StatelessWidget {
-  const AppointmentsScreen({super.key});
-  @override
-  Widget build(BuildContext context) =>
-      Scaffold(body: Center(child: Text('Appointments Screen')));
-}
-
-class LaboratoryScreen extends StatelessWidget {
-  const LaboratoryScreen({super.key});
-  @override
-  Widget build(BuildContext context) =>
-      Scaffold(body: Center(child: Text('Laboratory Screen')));
-}
-
-class BillingScreen extends StatelessWidget {
-  const BillingScreen({super.key});
-  @override
-  Widget build(BuildContext context) =>
-      Scaffold(body: Center(child: Text('Billing Screen')));
-}
-
-class HrScreen extends StatelessWidget {
-  const HrScreen({super.key});
-  @override
-  Widget build(BuildContext context) =>
-      Scaffold(body: Center(child: Text('HR Screen')));
-}
-
-class ReportsScreen extends StatelessWidget {
-  const ReportsScreen({super.key});
-  @override
-  Widget build(BuildContext context) =>
-      Scaffold(body: Center(child: Text('Reports Screen')));
-}
-
-class SettingsScreen extends StatelessWidget {
-  const SettingsScreen({super.key});
-  @override
-  Widget build(BuildContext context) =>
-      Scaffold(body: Center(child: Text('Settings Screen')));
-}
 
 class AppRoutes {
   static final GoRouter router = GoRouter(

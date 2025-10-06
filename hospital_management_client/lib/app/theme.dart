@@ -19,7 +19,7 @@ class AppColors {
   static const Color grey50 = Color(0xFFf8f9fa);
   static const Color grey100 = Color(0xFFf1f3f4);
   static const Color grey200 = Color(0xFFe8eaed);
-  static const Color grey500 = Color(0xFF9aa0a6);
+  static const Color grey400 = Color(0xFF9aa0a6);
   static const Color grey600 = Color(0xFF5f6368);
   static const Color grey800 = Color(0xFF3c4043);
   
@@ -96,7 +96,7 @@ class AppTextStyles {
     height: 1.4,
   );
   
-  static const TextStyle bodyLarge = TextStyle(
+  static const TextStyle heading4 = TextStyle(
     fontSize: 18,
     fontWeight: FontWeight.normal,
     color: AppColors.grey800,
@@ -120,23 +120,28 @@ class AppTextStyles {
   static const TextStyle caption = TextStyle(
     fontSize: 12,
     fontWeight: FontWeight.normal,
-    color: AppColors.grey500,
+    color: AppColors.grey400,
     height: 1.4,
   );
   
   // Desktop text styles (override in responsive layouts)
-  static const TextStyle heading1Desktop = TextStyle(
+  static const TextStyle headingXLarge = TextStyle(
     fontSize: 36,
     fontWeight: FontWeight.bold,
     color: AppColors.grey800,
     height: 1.2,
   );
   
-  static const TextStyle heading2Desktop = TextStyle(
+  static const TextStyle headingLarge = TextStyle(
     fontSize: 28,
     fontWeight: FontWeight.bold,
     color: AppColors.grey800,
     height: 1.3,
+  );static const TextStyle headingMedium = TextStyle(
+    fontSize: 20,
+    fontWeight: FontWeight.bold,
+    color: AppColors.grey800,
+    height: 1.4,
   );
 }
 
@@ -236,7 +241,7 @@ class AppTheme {
           fontSize: 16,
         ),
         hintStyle: const TextStyle(
-          color: AppColors.grey500,
+          color: AppColors.grey400,
           fontSize: 16,
         ),
       ),
@@ -315,13 +320,13 @@ class AppLayout {
   static TextStyle responsiveHeading1(BuildContext context) {
     return isMobile(context) 
         ? AppTextStyles.heading1 
-        : AppTextStyles.heading1Desktop;
+        : AppTextStyles.headingXLarge;
   }
   
   static TextStyle responsiveHeading2(BuildContext context) {
     return isMobile(context) 
         ? AppTextStyles.heading2 
-        : AppTextStyles.heading2Desktop;
+        : AppTextStyles.headingLarge;
   }
 }
 

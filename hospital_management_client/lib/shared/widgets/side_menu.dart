@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:easy_localization/easy_localization.dart';
 
-import '../../app/theme.dart'; // Import our theme system
+import '../../app/theme.dart';
 
 class SideMenu extends ConsumerStatefulWidget {
   const SideMenu({super.key});
@@ -83,8 +83,12 @@ class _SideMenuState extends ConsumerState<SideMenu> {
 
   @override
   Widget build(BuildContext context) {
+    final screenSize = MediaQuery.sizeOf(context);
+    final isMobile = screenSize.width < 600;
+    final isTablet = screenSize.width >= 600 && screenSize.width < 1024;
+
     return Container(
-      width: 280,
+      width: _getMenuWidth(screenSize.width),
       decoration: BoxDecoration(
         color: AppColors.white,
         boxShadow: AppShadows.medium,
@@ -98,29 +102,36 @@ class _SideMenuState extends ConsumerState<SideMenu> {
       child: Column(
         children: [
           // Header
-          _buildHeader(),
+          _buildHeader(isMobile, isTablet),
           
           // Menu Sections
           Expanded(
-            child: ListView(
-              padding: EdgeInsets.zero,
-              children: [
+            child: CustomScrollView(
+              slivers: [
                 for (final section in _menuSections)
-                  _buildMenuSection(section),
+                  _buildMenuSection(section, isMobile, isTablet),
               ],
             ),
           ),
           
           // User Info & Logout
-          _buildUserSection(),
+          _buildUserSection(isMobile, isTablet),
         ],
       ),
     );
   }
 
-  Widget _buildHeader() {
+  // Responsive width calculations
+  double _getMenuWidth(double screenWidth) {
+    if (screenWidth < 600) return 280; // Mobile drawer
+    if (screenWidth < 1024) return 260; // Tablet
+    if (screenWidth < 1440) return 280; // Small desktop
+    return 300; // Large desktop
+  }
+
+  Widget _buildHeader(bool isMobile, bool isTablet) {
     return Container(
-      padding: const EdgeInsets.all(AppSpacing.lg),
+      padding: EdgeInsets.all(isMobile ? 16 : 20),
       decoration: BoxDecoration(
         gradient: AppColors.primaryGradient,
         boxShadow: AppShadows.small,
@@ -129,18 +140,18 @@ class _SideMenuState extends ConsumerState<SideMenu> {
         children: [
           // Logo/Icon
           Container(
-            padding: const EdgeInsets.all(12),
+            padding: EdgeInsets.all(isMobile ? 10 : 12),
             decoration: BoxDecoration(
-              color: AppColors.white.withValues(alpha:0.2),
+              color: AppColors.white.withValues(alpha: 0.2),
               borderRadius: AppBorderRadius.borderRadiusLG,
             ),
             child: Icon(
               Icons.medical_services_outlined,
               color: AppColors.white,
-              size: 28,
+              size: isMobile ? 24 : 28,
             ),
           ),
-          const SizedBox(width: AppSpacing.md),
+          SizedBox(width: isMobile ? 12 : 16),
           
           // App Name
           Expanded(
@@ -148,17 +159,24 @@ class _SideMenuState extends ConsumerState<SideMenu> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'HMS'.tr(),
-                  style: AppTextStyles.heading3.copyWith(
+                  'All Care Hospital'.tr(),
+                  style: (isMobile ? AppTextStyles.heading3 : AppTextStyles.heading3).copyWith(
                     color: AppColors.white,
                     fontWeight: FontWeight.bold,
+                    fontSize: isMobile ? 16 : 18,
                   ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
+                SizedBox(height: isMobile ? 2 : 4),
                 Text(
-                  'hospital_management'.tr(),
+                  'management system'.tr(),
                   style: AppTextStyles.caption.copyWith(
-                    color: AppColors.white.withValues(alpha:0.8),
+                    color: AppColors.white.withValues(alpha: 0.8),
+                    fontSize: isMobile ? 10 : 12,
                   ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ],
             ),
@@ -168,62 +186,65 @@ class _SideMenuState extends ConsumerState<SideMenu> {
     );
   }
 
-  Widget _buildMenuSection(MenuSection section) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // Section Header
-        if (section.title.isNotEmpty) ...[
-          Padding(
-            padding: const EdgeInsets.only(
-              left: AppSpacing.lg,
-              right: AppSpacing.lg,
-              top: AppSpacing.lg,
-              bottom: AppSpacing.sm,
-            ),
-            child: Text(
-              section.title.toUpperCase(),
-              style: AppTextStyles.caption.copyWith(
-                color: AppColors.grey500,
-                fontWeight: FontWeight.w600,
-                letterSpacing: 1.2,
+  Widget _buildMenuSection(MenuSection section, bool isMobile, bool isTablet) {
+    return SliverToBoxAdapter(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Section Header
+          if (section.title.isNotEmpty) ...[
+            Padding(
+              padding: EdgeInsets.only(
+                left: isMobile ? 16 : 20,
+                right: isMobile ? 16 : 20,
+                top: isMobile ? 16 : 20,
+                bottom: isMobile ? 8 : 12,
+              ),
+              child: Text(
+                section.title.toUpperCase(),
+                style: AppTextStyles.caption.copyWith(
+                  color: AppColors.grey400,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 1.2,
+                  fontSize: isMobile ? 10 : 11,
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: AppSpacing.xs),
+            SizedBox(height: isMobile ? 4 : 8),
+          ],
+          
+          // Menu Items
+          for (final item in section.items)
+            _buildMenuTile(item, isMobile, isTablet),
         ],
-        
-        // Menu Items
-        for (final item in section.items)
-          _buildMenuTile(item),
-      ],
+      ),
     );
   }
 
-  Widget _buildMenuTile(MenuItem item) {
+  Widget _buildMenuTile(MenuItem item, bool isMobile, bool isTablet) {
     final isSelected = _selectedIndex == item.index;
     
     return Container(
-      margin: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.md,
-        vertical: AppSpacing.xs,
+      margin: EdgeInsets.symmetric(
+        horizontal: isMobile ? 12 : 16,
+        vertical: isMobile ? 2 : 4,
       ),
       child: Material(
-        color: isSelected ? AppColors.primary.withValues(alpha:0.1) : Colors.transparent,
+        color: isSelected ? AppColors.primary.withValues(alpha: 0.1) : Colors.transparent,
         borderRadius: AppBorderRadius.borderRadiusMD,
         child: InkWell(
           onTap: () => _navigateToPage(item),
           borderRadius: AppBorderRadius.borderRadiusMD,
           child: Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.md,
-              vertical: AppSpacing.sm,
+            padding: EdgeInsets.symmetric(
+              horizontal: isMobile ? 12 : 16,
+              vertical: isMobile ? 10 : 12,
             ),
             child: Row(
               children: [
                 // Icon
                 Container(
-                  padding: const EdgeInsets.all(8),
+                  padding: EdgeInsets.all(isMobile ? 6 : 8),
                   decoration: BoxDecoration(
                     color: isSelected 
                         ? AppColors.primary 
@@ -233,10 +254,10 @@ class _SideMenuState extends ConsumerState<SideMenu> {
                   child: Icon(
                     item.icon,
                     color: isSelected ? AppColors.white : AppColors.grey600,
-                    size: 20,
+                    size: isMobile ? 18 : 20,
                   ),
                 ),
-                const SizedBox(width: AppSpacing.md),
+                SizedBox(width: isMobile ? 12 : 16),
                 
                 // Title
                 Expanded(
@@ -245,7 +266,10 @@ class _SideMenuState extends ConsumerState<SideMenu> {
                     style: AppTextStyles.body.copyWith(
                       color: isSelected ? AppColors.primary : AppColors.grey600,
                       fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
+                      fontSize: isMobile ? 14 : 16,
                     ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
                 
@@ -253,7 +277,7 @@ class _SideMenuState extends ConsumerState<SideMenu> {
                 if (isSelected)
                   Container(
                     width: 4,
-                    height: 24,
+                    height: isMobile ? 20 : 24,
                     decoration: BoxDecoration(
                       color: AppColors.primary,
                       borderRadius: AppBorderRadius.borderRadiusSM,
@@ -267,9 +291,9 @@ class _SideMenuState extends ConsumerState<SideMenu> {
     );
   }
 
-  Widget _buildUserSection() {
+  Widget _buildUserSection(bool isMobile, bool isTablet) {
     return Container(
-      padding: const EdgeInsets.all(AppSpacing.lg),
+      padding: EdgeInsets.all(isMobile ? 16 : 20),
       decoration: BoxDecoration(
         border: Border(
           top: BorderSide(
@@ -285,24 +309,24 @@ class _SideMenuState extends ConsumerState<SideMenu> {
             children: [
               // Avatar
               Container(
-                width: 40,
-                height: 40,
+                width: isMobile ? 36 : 40,
+                height: isMobile ? 36 : 40,
                 decoration: BoxDecoration(
                   gradient: AppColors.primaryGradient,
                   borderRadius: AppBorderRadius.borderRadiusLG,
                 ),
-                child: const Center(
+                child: Center(
                   child: Text(
                     'A',
                     style: TextStyle(
                       color: AppColors.white,
-                      fontSize: 16,
+                      fontSize: isMobile ? 14 : 16,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                 ),
               ),
-              const SizedBox(width: AppSpacing.md),
+              SizedBox(width: isMobile ? 12 : 16),
               
               // User Details
               Expanded(
@@ -313,13 +337,20 @@ class _SideMenuState extends ConsumerState<SideMenu> {
                       'Admin User',
                       style: AppTextStyles.body.copyWith(
                         fontWeight: FontWeight.w600,
+                        fontSize: isMobile ? 14 : 16,
                       ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
+                    SizedBox(height: isMobile ? 2 : 4),
                     Text(
                       'Administrator',
                       style: AppTextStyles.caption.copyWith(
-                        color: AppColors.grey500,
+                        color: AppColors.grey400,
+                        fontSize: isMobile ? 11 : 12,
                       ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ],
                 ),
@@ -329,24 +360,29 @@ class _SideMenuState extends ConsumerState<SideMenu> {
               IconButton(
                 icon: Icon(
                   Icons.logout_outlined,
-                  color: AppColors.grey500,
-                  size: 20,
+                  color: AppColors.grey400,
+                  size: isMobile ? 18 : 20,
                 ),
                 onPressed: _logout,
                 tooltip: 'logout'.tr(),
+                padding: EdgeInsets.all(isMobile ? 6 : 8),
+                constraints: BoxConstraints(
+                  minWidth: isMobile ? 36 : 40,
+                  minHeight: isMobile ? 36 : 40,
+                ),
               ),
             ],
           ),
           
           // Online Status
-          const SizedBox(height: AppSpacing.sm),
+          SizedBox(height: isMobile ? 8 : 12),
           Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.sm,
-              vertical: AppSpacing.xs,
+            padding: EdgeInsets.symmetric(
+              horizontal: isMobile ? 10 : 12,
+              vertical: isMobile ? 4 : 6,
             ),
             decoration: BoxDecoration(
-              color: AppColors.success.withValues(alpha:0.1),
+              color: AppColors.success.withValues(alpha: 0.1),
               borderRadius: AppBorderRadius.borderRadiusSM,
             ),
             child: Row(
@@ -360,12 +396,13 @@ class _SideMenuState extends ConsumerState<SideMenu> {
                     shape: BoxShape.circle,
                   ),
                 ),
-                const SizedBox(width: AppSpacing.xs),
+                SizedBox(width: isMobile ? 6 : 8),
                 Text(
                   'online'.tr(),
                   style: AppTextStyles.caption.copyWith(
                     color: AppColors.success,
                     fontWeight: FontWeight.w500,
+                    fontSize: isMobile ? 10 : 11,
                   ),
                 ),
               ],
@@ -380,13 +417,44 @@ class _SideMenuState extends ConsumerState<SideMenu> {
     setState(() {
       _selectedIndex = item.index;
     });
-    context.go(item.route);
+    
+    // Use pushReplacement to maintain navigation stack like dashboard
+    context.pushReplacement(item.route);
+    
+    // Close drawer if on mobile
+    if (Scaffold.of(context).isDrawerOpen) {
+      Navigator.of(context).pop();
+    }
   }
 
   void _logout() {
-    // TODO: Implement proper logout logic
-    // Clear auth tokens, etc.
-    context.go('/login');
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('logout_confirmation'.tr()),
+        content: Text('are_you_sure_logout'.tr()),
+        shape: RoundedRectangleBorder(),//AppBorderRadius.borderRadiusXL,
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text('cancel'.tr()),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.of(context).pop();
+              // TODO: Implement proper logout logic
+              // Clear auth tokens, etc.
+              context.go('/login');
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.error,
+              foregroundColor: AppColors.white,
+            ),
+            child: Text('logout'.tr()),
+          ),
+        ],
+      ),
+    );
   }
 }
 
