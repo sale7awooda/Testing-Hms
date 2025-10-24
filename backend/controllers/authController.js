@@ -1,5 +1,7 @@
+// controllers/authController.js
 const { runQuery, getOne, getQuery } = require('../config/database');
 const { generateToken } = require('../middleware/auth');
+const bcrypt = require('bcrypt');
 
 const authController = {
   login: async (req, res) => {
@@ -9,6 +11,8 @@ const authController = {
       if (!username || !password) {
         return res.status(400).json({ error: 'Username and password are required' });
       }
+
+      console.log('🔐 Login attempt for user:', username);
 
       // Find user
       const user = await getOne(
@@ -20,13 +24,21 @@ const authController = {
       );
 
       if (!user) {
+        console.log('❌ User not found:', username);
         return res.status(401).json({ error: 'Invalid credentials' });
       }
 
-      // Check password (simple comparison as requested)
-      if (user.password !== password) {
+      console.log('👤 User found:', user.username, 'Password hash:', user.password?.substring(0, 20) + '...');
+
+      // Check password with bcrypt
+      const isPasswordValid = await bcrypt.compare(password, user.password);
+      
+      if (!isPasswordValid) {
+        console.log('❌ Invalid password for user:', username);
         return res.status(401).json({ error: 'Invalid credentials' });
       }
+
+      console.log('✅ Password valid for user:', username);
 
       // Update last login
       await runQuery(
@@ -39,6 +51,8 @@ const authController = {
 
       // Remove password from response
       const { password: _, ...userWithoutPassword } = user;
+
+      console.log('🎉 Login successful for user:', user.username);
 
       res.json({
         message: 'Login successful',
@@ -70,11 +84,14 @@ const authController = {
         return res.status(400).json({ error: 'Username already exists' });
       }
 
+      // Hash password before storing
+      const hashedPassword = await bcrypt.hash(password, 10);
+
       // Insert new user
       const result = await runQuery(
         `INSERT INTO users (username, password, full_name, role, phone, email, department_id) 
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [username, password, fullName, role, phone, email, departmentId]
+        [username, hashedPassword, fullName, role, phone, email, departmentId]
       );
 
       // Get created user

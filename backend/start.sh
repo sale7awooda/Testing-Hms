@@ -47,6 +47,9 @@ npm install
 echo "🗄️ Initializing database..."
 node scripts/init-database.js
 
+echo "🔐 Initializing role permissions..."
+node scripts/init-permissions.js
+
 echo "📱 Building Flutter web app..."
 cd ../hospital_management_client
 flutter clean

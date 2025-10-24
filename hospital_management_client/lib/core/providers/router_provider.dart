@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 // User model
@@ -51,14 +52,15 @@ class UserNotifier extends StateNotifier<User?> {
   UserNotifier() : super(null);
 
   void setUser(User user) {
+    debugPrint('Setting user in provider: ${user.username}');
     state = user;
   }
 
   void clearUser() {
+    debugPrint('Clearing user from provider');
     state = null;
   }
 }
-
 // Provider to access the current route
 final currentRouteProvider = Provider<String>((ref) {
   return '/dashboard';
@@ -95,8 +97,7 @@ int getMenuIndexFromRoute(String route) {
     case '/billing':
       return 6;
     case '/hr':
-      return 7;
-    case '/reports':
+      return 7;case '/reports':
       return 8;
     case '/settings':
       return 9;
@@ -105,6 +106,8 @@ int getMenuIndexFromRoute(String route) {
   }
 }
 
+// Permission helper
+// Update the Permissions class in providers.dart// Permission helper
 // Permission helper
 class Permissions {
   static Map<String, Map<String, bool>> getPermissionsForRole(String role) {
@@ -128,8 +131,8 @@ class Permissions {
           'patients': {'view': true, 'create': true, 'edit': true, 'delete': false},
           'appointments': {'view': true, 'create': true, 'edit': true, 'delete': true},
           'rooms': {'view': true, 'create': false, 'edit': false, 'delete': false},
-          'operations': {'view': false, 'create': false, 'edit': false, 'delete': false},
-          'laboratory': {'view': false, 'create': false, 'edit': false, 'delete': false},
+          'operations': {'view': true, 'create': false, 'edit': false, 'delete': false},
+          'laboratory': {'view': false, 'create': false, 'edit': false, 'delete': false}, // Fixed to false
           'billing': {'view': false, 'create': false, 'edit': false, 'delete': false},
           'hr': {'view': false, 'create': false, 'edit': false, 'delete': false},
           'reports': {'view': true, 'create': false, 'edit': false, 'delete': false},
@@ -148,7 +151,7 @@ class Permissions {
           'reports': {'view': true, 'create': true, 'edit': true, 'delete': true},
           'settings': {'view': true, 'create': true, 'edit': true, 'delete': true},
         };
-      case 'labTech':
+      case 'labTech': // Update this line
         return {
           'dashboard': {'view': true, 'create': false, 'edit': false, 'delete': false},
           'patients': {'view': true, 'create': false, 'edit': false, 'delete': false},
@@ -158,7 +161,7 @@ class Permissions {
           'laboratory': {'view': true, 'create': true, 'edit': true, 'delete': false},
           'billing': {'view': false, 'create': false, 'edit': false, 'delete': false},
           'hr': {'view': false, 'create': false, 'edit': false, 'delete': false},
-          'reports': {'view': true, 'create': false, 'edit': false, 'delete': false},
+          'reports': {'view': true, 'create': true, 'edit': true, 'delete': false},
           'settings': {'view': false, 'create': false, 'edit': false, 'delete': false},
         };
       case 'accountant':
@@ -168,7 +171,7 @@ class Permissions {
           'appointments': {'view': false, 'create': false, 'edit': false, 'delete': false},
           'rooms': {'view': false, 'create': false, 'edit': false, 'delete': false},
           'operations': {'view': false, 'create': false, 'edit': false, 'delete': false},
-          'laboratory': {'view': false, 'create': false, 'edit': false, 'delete': false},
+          'laboratory': {'view': false, 'create': false, 'edit': false, 'delete': false}, // Fixed to false
           'billing': {'view': true, 'create': true, 'edit': true, 'delete': true},
           'hr': {'view': true, 'create': false, 'edit': false, 'delete': false},
           'reports': {'view': true, 'create': true, 'edit': true, 'delete': false},
@@ -178,9 +181,9 @@ class Permissions {
         return {};
     }
   }
-
-  static bool hasAccess(String role, String module) {
+static bool hasAccess(String role, String module, String action) {
     final permissions = getPermissionsForRole(role);
-    return permissions[module]?['view'] ?? false;
+    return permissions[module]?[action] ?? false;
   }
+  
 }

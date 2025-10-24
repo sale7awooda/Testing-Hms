@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:hospital_management_client/core/providers/auth_provider.dart';
+import 'package:hospital_management_client/core/providers/providers.dart';
+import 'package:hospital_management_client/shared/widgets/language_switcher.dart';
 
 import '../../app/theme.dart';
 import '../../core/providers/router_provider.dart';
@@ -15,106 +17,62 @@ class SideMenu extends ConsumerStatefulWidget {
 }
 
 class _SideMenuState extends ConsumerState<SideMenu> {
-  final List<MenuSection> _menuSections = [
-    MenuSection(
-      title: 'main'.tr(),
-      items: [
-        MenuItem(
-          title: 'dashboard'.tr(),
-          icon: Icons.dashboard_outlined,
-          route: '/dashboard',
-          index: 0,
-          module: 'dashboard',
-        ),
-        MenuItem(
-          title: 'patients'.tr(),
-          icon: Icons.people_outlined,
-          route: '/patients',
-          index: 1,
-          module: 'patients',
-        ),
-        MenuItem(
-          title: 'appointments'.tr(),
-          icon: Icons.calendar_today_outlined,
-          route: '/appointments',
-          index: 2,
-          module: 'appointments',
-        ),
-        MenuItem(
-          title: 'rooms'.tr(),
-          icon: Icons.local_hotel_outlined,
-          route: '/rooms',
-          index: 3,
-          module: 'rooms',
-        ),
-        MenuItem(
-          title: 'operations'.tr(),
-          icon: Icons.health_and_safety_outlined,
-          route: '/operations',
-          index: 4,
-          module: 'operations',
-        ),
-      ],
-    ),
-    MenuSection(
-      title: 'medical'.tr(),
-      items: [
-        MenuItem(
-          title: 'laboratory'.tr(),
-          icon: Icons.science_outlined,
-          route: '/laboratory',
-          index: 5,
-          module: 'laboratory',
-        ),
-      ],
-    ),
-    MenuSection(
-      title: 'administration'.tr(),
-      items: [
-        MenuItem(
-          title: 'billing'.tr(),
-          icon: Icons.attach_money_outlined,
-          route: '/billing',
-          index: 6,
-          module: 'billing',
-        ),
-        MenuItem(
-          title: 'hr'.tr(),
-          icon: Icons.business_center_outlined,
-          route: '/hr',
-          index: 7,
-          module: 'hr',
-        ),
-        MenuItem(
-          title: 'reports'.tr(),
-          icon: Icons.analytics_outlined,
-          route: '/reports',
-          index: 8,
-          module: 'reports',
-        ),
-        MenuItem(
-          title: 'settings'.tr(),
-          icon: Icons.settings_outlined,
-          route: '/settings',
-          index: 9,
-          module: 'settings',
-        ),
-      ],
-    ),
-  ];
+  bool _isInitialLoad = true;
+
+  @override
+  void initState() {
+    super.initState();
+    // Ensure locale is loaded on init
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ref.read(localeProvider.notifier).initialize();
+      // Load user immediately
+      _loadUser();
+    });
+  }
+
+  void _loadUser() {
+    debugPrint('Loading stored user...');
+    final auth = ref.read(authProvider);
+    auth.loadStoredUser(ref).then((_) {
+      if (mounted) {
+        setState(() {
+          _isInitialLoad = false;
+        });
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
+    // Watch for locale changes to force rebuild
+    final currentLocale = ref.watch(localeProvider);
     final screenSize = MediaQuery.sizeOf(context);
     final isMobile = screenSize.width < 600;
     final currentRoute = ref.watch(routerStateProvider);
     final currentIndex = getMenuIndexFromRoute(currentRoute);
     final user = ref.watch(userProvider);
 
+    // Debug logging
+    debugPrint(
+        'SideMenu rebuild - Locale: $currentLocale, Mobile: $isMobile, User: ${user?.username ?? "null"}, InitialLoad: $_isInitialLoad');
+
     // For mobile, we don't show the side menu as a permanent drawer
     if (isMobile) {
       return const SizedBox.shrink();
     }
+
+    // Show loading state during initial load
+    if (_isInitialLoad && user == null) {
+      return _buildLoadingMenu(screenSize.width);
+    }
+
+    // If user is null after initial load, show empty state with retry option
+    if (user == null) {
+      return _buildEmptyMenu(screenSize.width);
+    }
+
+    // Build menu sections dynamically in the build method to get updated translations
+    final menuSections = _buildMenuSections();
 
     return Container(
       width: _getMenuWidth(screenSize.width),
@@ -137,7 +95,7 @@ class _SideMenuState extends ConsumerState<SideMenu> {
           Expanded(
             child: CustomScrollView(
               slivers: [
-                for (final section in _menuSections)
+                for (final section in menuSections)
                   _buildMenuSection(section, isMobile, currentIndex, user),
               ],
             ),
@@ -148,6 +106,166 @@ class _SideMenuState extends ConsumerState<SideMenu> {
         ],
       ),
     );
+  }
+
+  Widget _buildLoadingMenu(double screenWidth) {
+    return Container(
+      width: _getMenuWidth(screenWidth),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        boxShadow: AppShadows.medium,
+        border: Border(
+          right: BorderSide(
+            color: AppColors.grey200,
+            width: 1,
+          ),
+        ),
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          CircularProgressIndicator(
+            color: AppColors.primary,
+          ),
+          SizedBox(height: 16),
+          Text(
+            'loading'.tr(),
+            style: AppTextStyles.body.copyWith(
+              color: AppColors.grey600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmptyMenu(double screenWidth) {
+    return Container(
+      width: _getMenuWidth(screenWidth),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        boxShadow: AppShadows.medium,
+        border: Border(
+          right: BorderSide(
+            color: AppColors.grey200,
+            width: 1,
+          ),
+        ),
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(
+            Icons.error_outline,
+            color: AppColors.grey400,
+            size: 48,
+          ),
+          SizedBox(height: 16),
+          Text(
+            'login_required'.tr(),
+            style: AppTextStyles.body.copyWith(
+              color: AppColors.grey600,
+            ),
+            textAlign: TextAlign.center,
+          ),
+          SizedBox(height: 16),
+          ElevatedButton(
+            onPressed: _loadUser,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              foregroundColor: AppColors.white,
+            ),
+            child: Text('retry'.tr()),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // Build menu sections dynamically to get updated translations
+  List<MenuSection> _buildMenuSections() {
+    return [
+      MenuSection(
+        title: 'main'.tr(),
+        items: [
+          MenuItem(
+            title: 'dashboard'.tr(),
+            icon: Icons.dashboard_outlined,
+            route: '/dashboard',
+            index: 0,
+            module: 'dashboard',
+          ),
+          MenuItem(
+            title: 'patients'.tr(),
+            icon: Icons.people_outlined,
+            route: '/patients',
+            index: 1,
+            module: 'patients',
+          ),
+          MenuItem(
+            title: 'appointments'.tr(),
+            icon: Icons.calendar_today_outlined,
+            route: '/appointments',
+            index: 2,
+            module: 'appointments',
+          ),
+          MenuItem(
+            title: 'rooms'.tr(),
+            icon: Icons.local_hotel_outlined,
+            route: '/rooms',
+            index: 3,
+            module: 'rooms',
+          ),
+          MenuItem(
+            title: 'operations'.tr(),
+            icon: Icons.health_and_safety_outlined,
+            route: '/operations',
+            index: 4,
+            module: 'operations',
+          ),
+          MenuItem(
+            title: 'laboratory'.tr(),
+            icon: Icons.science_outlined,
+            route: '/laboratory',
+            index: 5,
+            module: 'laboratory',
+          ),
+        ],
+      ),
+      MenuSection(
+        title: 'administration'.tr(),
+        items: [
+          MenuItem(
+            title: 'billing'.tr(),
+            icon: Icons.attach_money_outlined,
+            route: '/billing',
+            index: 6,
+            module: 'billing',
+          ),
+          MenuItem(
+            title: 'hr'.tr(),
+            icon: Icons.business_center_outlined,
+            route: '/hr',
+            index: 7,
+            module: 'hr',
+          ),
+          MenuItem(
+            title: 'reports'.tr(),
+            icon: Icons.analytics_outlined,
+            route: '/reports',
+            index: 8,
+            module: 'reports',
+          ),
+          MenuItem(
+            title: 'settings'.tr(),
+            icon: Icons.settings_outlined,
+            route: '/settings',
+            index: 9,
+            module: 'settings',
+          ),
+        ],
+      ),
+    ];
   }
 
   // Responsive width calculations
@@ -167,42 +285,39 @@ class _SideMenuState extends ConsumerState<SideMenu> {
         boxShadow: AppShadows.small,
       ),
       child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          // Logo/Icon
-          Container(
-            padding: EdgeInsets.all(isMobile ? 10 : 12),
-            decoration: BoxDecoration(
-              color: AppColors.white.withValues(alpha: 0.2),
-              borderRadius: AppBorderRadius.borderRadiusLG,
-            ),
-            child: Icon(
-              Icons.medical_services_outlined,
-              color: AppColors.white,
-              size: isMobile ? 24 : 28,
-            ),
-          ),
-          SizedBox(width: isMobile ? 5 : 8),
-
-          // App Name
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'All Care Hospital'.tr(),
-                  style: (isMobile
-                          ? AppTextStyles.heading3
-                          : AppTextStyles.heading3)
-                      .copyWith(
-                    color: AppColors.white,
-                    fontWeight: FontWeight.bold,
-                    fontSize: isMobile ? 16 : 18,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Container(
+                padding: EdgeInsets.all(isMobile ? 10 : 12),
+                decoration: BoxDecoration(
+                  color: AppColors.white.withValues(alpha: 0.2),
+                  borderRadius: AppBorderRadius.borderRadiusLG,
                 ),
-              ],
-            ),
+                child: Icon(
+                  Icons.medical_services_outlined,
+                  color: AppColors.white,
+                  size: isMobile ? 24 : 28,
+                ),
+              ),
+              SizedBox(height: isMobile ? 10 : 15),
+              // Logo/Icon
+              Text(
+                'app.name'.tr(),
+                style:
+                    (isMobile ? AppTextStyles.heading3 : AppTextStyles.heading3)
+                        .copyWith(
+                  color: AppColors.white,
+                  fontWeight: FontWeight.bold,
+                  fontSize: isMobile ? 16 : 18,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
           ),
         ],
       ),
@@ -214,7 +329,7 @@ class _SideMenuState extends ConsumerState<SideMenu> {
     // Filter menu items based on user permissions
     final accessibleItems = section.items.where((item) {
       if (user == null) return false;
-      return Permissions.hasAccess(user.role, item.module);
+      return Permissions.hasAccess(user.role, item.module, 'view');
     }).toList();
 
     // Don't show section if no items are accessible
@@ -230,9 +345,9 @@ class _SideMenuState extends ConsumerState<SideMenu> {
           if (section.title.isNotEmpty) ...[
             Padding(
               padding: EdgeInsets.only(
-                left: isMobile ? 10 : 15,
-                right: isMobile ? 10 : 15,
-                top: isMobile ? 10 : 15,
+                left: isMobile ? 5 : 10,
+                right: isMobile ? 5 : 10,
+                top: isMobile ? 5 : 10,
               ),
               child: Text(
                 section.title.toUpperCase(),
@@ -257,10 +372,15 @@ class _SideMenuState extends ConsumerState<SideMenu> {
 
   Widget _buildMenuTile(
       MenuItem item, bool isMobile, int currentIndex, User? user) {
-    final isSelected = currentIndex == item.index;
     final hasAccess =
-        user != null && Permissions.hasAccess(user.role, item.module);
+        user != null && Permissions.hasAccess(user.role, item.module, 'view');
+    // Debug logging for laboratory menu item
+    // if (item.module == 'laboratory') {
+    //   debugPrint(
+    //       'Laboratory menu item - User role: ${user?.role}, Has access: $hasAccess');
+    // }
 
+    final isSelected = currentIndex == item.index;
     return Container(
       margin: EdgeInsets.symmetric(
         horizontal: isMobile ? 5 : 10,
@@ -276,7 +396,7 @@ class _SideMenuState extends ConsumerState<SideMenu> {
           child: Container(
             padding: EdgeInsets.symmetric(
               horizontal: isMobile ? 5 : 10,
-              vertical: isMobile ? 10 : 12,
+              vertical: isMobile ? 3 : 6,
             ),
             child: Row(
               children: [
@@ -297,14 +417,13 @@ class _SideMenuState extends ConsumerState<SideMenu> {
                     size: isMobile ? 18 : 20,
                   ),
                 ),
-                SizedBox(width: isMobile ? 12 : 16),
+                SizedBox(width: isMobile ? 10 : 15),
 
                 // Title
                 Expanded(
                   child: Text(
                     item.title,
                     style: AppTextStyles.body.copyWith(
-                      // decoration:hasAccess? TextDecoration.none: TextDecoration.lineThrough,
                       color: isSelected
                           ? AppColors.primary
                           : (hasAccess ? AppColors.black : AppColors.grey400),
@@ -400,28 +519,6 @@ class _SideMenuState extends ConsumerState<SideMenu> {
                   ],
                 ),
               ),
-
-              // Avatar with user initial
-              Container(
-                width: isMobile ? 36 : 40,
-                height: isMobile ? 36 : 40,
-                decoration: BoxDecoration(
-                  gradient: AppColors.primaryGradient,
-                  borderRadius: AppBorderRadius.borderRadiusLG,
-                ),
-                child: Center(
-                  child: Text(
-                    user.fullName.isNotEmpty
-                        ? user.fullName[0].toUpperCase()
-                        : 'U',
-                    style: TextStyle(
-                      color: AppColors.white,
-                      fontSize: isMobile ? 14 : 16,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-              )
             ],
           ),
 
@@ -434,36 +531,37 @@ class _SideMenuState extends ConsumerState<SideMenu> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Container(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: isMobile ? 10 : 12,
-                        vertical: isMobile ? 4 : 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.success.withValues(alpha: 0.1),
-                        borderRadius: AppBorderRadius.borderRadiusSM,
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 6,
-                            height: 6,
-                            decoration: BoxDecoration(
-                              color: AppColors.success,
-                              shape: BoxShape.circle,
-                            ),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: isMobile ? 10 : 12,
+                      vertical: isMobile ? 4 : 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.success.withValues(alpha: 0.1),
+                      borderRadius: AppBorderRadius.borderRadiusSM,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 6,
+                          height: 6,
+                          decoration: BoxDecoration(
+                            color: AppColors.success,
+                            shape: BoxShape.circle,
                           ),
-                          SizedBox(width: isMobile ? 6 : 8),
-                          Text(
-                            'online'.tr(),
-                            style: AppTextStyles.caption.copyWith(
-                              color: AppColors.success,
-                              fontWeight: FontWeight.w500,
-                              fontSize: isMobile ? 10 : 11,
-                            ),
+                        ),
+                        SizedBox(width: isMobile ? 6 : 8),
+                        Text(
+                          'online'.tr(),
+                          style: AppTextStyles.caption.copyWith(
+                            color: AppColors.success,
+                            fontWeight: FontWeight.w500,
+                            fontSize: isMobile ? 10 : 11,
                           ),
-                        ],
-                      )),
+                        ),
+                      ],
+                    ),
+                  ),
                   // Logout Button
                   IconButton(
                     icon: Icon(
@@ -481,16 +579,9 @@ class _SideMenuState extends ConsumerState<SideMenu> {
                   ),
                 ],
               ),
-              if (user.lastLogin != null) ...[
-                SizedBox(height: isMobile ? 4 : 6),
-                Text(
-                  'Last login: ${_formatLastLogin(user.lastLogin!)}',
-                  style: AppTextStyles.caption.copyWith(
-                    color: AppColors.grey400,
-                    fontSize: isMobile ? 9 : 10,
-                  ),
-                ),
-              ],
+              SizedBox(height: isMobile ? 5 : 10),
+              // Language Switcher
+              Center(child: const LanguageSwitcher())
             ],
           ),
         ],
@@ -501,32 +592,17 @@ class _SideMenuState extends ConsumerState<SideMenu> {
   String _getRoleDisplayName(String role) {
     switch (role) {
       case 'admin':
-        return 'Administrator';
+        return 'administrator'.tr();
       case 'receptionist':
-        return 'Receptionist';
+        return 'receptionist'.tr();
       case 'manager':
-        return 'Manager';
-      case 'labTech':
-        return 'Lab Technician';
+        return 'manager'.tr();
+      case 'labTech': // Update this line
+        return 'lab_technician'.tr();
       case 'accountant':
-        return 'Accountant';
+        return 'accountant'.tr();
       default:
         return role;
-    }
-  }
-
-  String _formatLastLogin(DateTime lastLogin) {
-    final now = DateTime.now();
-    final difference = now.difference(lastLogin);
-
-    if (difference.inMinutes < 1) {
-      return 'Just now';
-    } else if (difference.inHours < 1) {
-      return '${difference.inMinutes}m ago';
-    } else if (difference.inHours < 24) {
-      return '${difference.inHours}h ago';
-    } else {
-      return '${difference.inDays}d ago';
     }
   }
 
@@ -556,7 +632,9 @@ class _SideMenuState extends ConsumerState<SideMenu> {
               Navigator.of(context).pop();
               final auth = ref.read(authProvider);
               auth.logout(ref);
-              ref.read(routerStateProvider.notifier).setCurrentRoute('/dashboard');
+              ref
+                  .read(routerStateProvider.notifier)
+                  .setCurrentRoute('/dashboard');
               context.go('/login');
             },
             style: ElevatedButton.styleFrom(

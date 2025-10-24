@@ -25,11 +25,15 @@ class AppShell extends ConsumerStatefulWidget {
 class _AppShellState extends ConsumerState<AppShell> {
   @override
   Widget build(BuildContext context) {
+    final screenSize = MediaQuery.sizeOf(context);
+    final isMobile = screenSize.width < 600;
+
     return Scaffold(
+      drawer: isMobile ? const SideMenu() : null,
       body: Row(
         children: [
-          // Side Menu - will handle its own responsive behavior
-          const SideMenu(),
+          // Side Menu - Hidden on mobile, shown in drawer
+          if (!isMobile) const SideMenu(),
           // Main content area
           Expanded(child: widget.child),
         ],

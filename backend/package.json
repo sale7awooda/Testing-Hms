@@ -10,9 +10,12 @@
     "build-client": "cd ../hospital_management_client && flutter build web --release && cd ../backend",
     "deploy": "npm run init-db && npm run build-client && npm start",
     "serve": "npm run build-client && PORT=5001 npm start",
-    "dev-full": "npm run init-db && npm run build-client && PORT=5001 npm run dev"
+    "dev-full": "npm run init-db && npm run build-client && PORT=5001 npm run dev",
+    "init-permissions": "node scripts/init-permissions.js",
+    "setup": "npm install && npm run init-db && npm run init-permissions"
   },
   "dependencies": {
+    "bcrypt": "^6.0.0",
     "bcryptjs": "^2.4.3",
     "cors": "^2.8.5",
     "express": "^4.18.2",
@@ -22,9 +25,9 @@
     "jsonwebtoken": "^9.0.2",
     "moment": "^2.29.4",
     "multer": "^2.0.2",
-    "sqlite3": "^5.1.6",
     "path": "^0.12.7",
-    "serve-static": "^1.15.0"
+    "serve-static": "^1.15.0",
+    "sqlite3": "^5.1.6"
   },
   "devDependencies": {
     "nodemon": "^3.0.1"

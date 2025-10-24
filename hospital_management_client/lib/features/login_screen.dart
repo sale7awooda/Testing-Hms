@@ -1,10 +1,12 @@
+// lib/features/auth/presentation/screens/login_screen.dart
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:easy_localization/easy_localization.dart';
 
-import '../../app/theme.dart';
-import '../../core/providers/auth_provider.dart';
+import '../../../../app/theme.dart';
+import '../../../../core/providers/auth_provider.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -20,71 +22,153 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   bool _isLoading = false;
   bool _obscurePassword = true;
   String _errorMessage = '';
-  bool _serverOnline = false;
+  final bool _serverOnline = false;
+  String? _selectedRole;
+
+  // Demo credentials data - UPDATED to match database
+  final List<Map<String, String>> _demoUsers = [
+    {
+      'username': 'admin',
+      'password': 'admin123',
+      'role': 'admin',
+      'roleDisplay': 'administrator'.tr()
+    },
+    {
+      'username': 'reception',
+      'password': 'Reception123',
+      'role': 'receptionist',
+      'roleDisplay': 'receptionist'.tr()
+    },
+    {
+      'username': 'manager',
+      'password': 'Manager123',
+      'role': 'manager',
+      'roleDisplay': 'manager'.tr()
+    },
+    {
+      'username': 'labtech',
+      'password': 'Labtech123',
+      'role': 'labTech', // FIXED: was 'lapTech'
+      'roleDisplay': 'lab_technician'.tr()
+    },
+    {
+      'username': 'accountant',
+      'password': 'Accountant123',
+      'role': 'accountant',
+      'roleDisplay': 'accountant'.tr()
+    },
+    {
+      'username': 'drjohn',
+      'password': 'Doctor123',
+      'role': 'doctor',
+      'roleDisplay': 'doctor'.tr()
+    },
+    {
+      'username': 'nurseemily',
+      'password': 'Nurse123',
+      'role': 'nurse',
+      'roleDisplay': 'nurse'.tr()
+    },
+  ];
 
   @override
   void initState() {
     super.initState();
-    _checkServerStatus();
+    // _checkServerStatus();
     _loadStoredUser();
+    // Set initial selected role to admin
+    _selectedRole = _demoUsers.first['role'];
   }
+
   void _loadStoredUser() {
-  WidgetsBinding.instance.addPostFrameCallback((_) {
-    final auth = ref.read(authProvider);
-    auth.loadStoredUser(ref);
-  });
-}
-  Future<void> _login() async {
-  if (!_formKey.currentState!.validate()) return;
-
-  setState(() {
-    _isLoading = true;
-    _errorMessage = '';
-  });
-
-  try {
-    final auth = ref.read(authProvider);
-    final success = await auth.login(
-      _usernameController.text.trim(),
-      _passwordController.text,
-      ref, // Pass the ref to access providers
-    );
-
-    if (success && mounted) {
-      context.go('/dashboard');
-      debugPrint('Login successful - Navigated to dashboard');
-    } else {
-      setState(() {
-        _errorMessage = 'Invalid credentials. Please try again.';
-      });
-    }
-  } catch (e) {
-    debugPrint('Login error: $e');
-    setState(() {
-      _errorMessage = 'Connection failed. Please check if server is running.';
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final auth = ref.read(authProvider);
+      auth.loadStoredUser(ref);
     });
-  } finally {
-    if (mounted) {
-      setState(() => _isLoading = false);
+  }
+
+  Future<void> _login() async {
+    if (!_formKey.currentState!.validate()) return;
+
+    setState(() {
+      _isLoading = true;
+      _errorMessage = '';
+    });
+
+    try {
+      final auth = ref.read(authProvider);
+      final success = await auth.login(
+        _usernameController.text.trim(),
+        _passwordController.text,
+        ref,
+      );
+
+      if (success && mounted) {
+        debugPrint('✅ Login successful, navigating to dashboard...');
+        context.go('/dashboard');
+      } else {
+        setState(() {
+          _errorMessage = 'login.invalid_credentials'.tr();
+        });
+        debugPrint('❌ Login failed - invalid credentials');
+      }
+    } on DioException catch (e) {
+      debugPrint('📡 Dio error during login:');
+      debugPrint('   Status: ${e.response?.statusCode}');
+      debugPrint('   Message: ${e.response?.statusMessage}');
+      debugPrint('   Data: ${e.response?.data}');
+      
+      String errorMessage = 'login.connection_failed'.tr();
+      if (e.response?.data != null && e.response!.data['error'] != null) {
+        errorMessage = e.response!.data['error'];
+      }
+      
+      setState(() {
+        _errorMessage = errorMessage;
+      });
+    } catch (e) {
+      debugPrint('💥 General login error: $e');
+      setState(() {
+        _errorMessage = 'login.connection_failed'.tr();
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
     }
   }
-}
-  
-  Future<void> _checkServerStatus() async {
-    try {
-      final dio = Dio();
-      final response = await dio.get(
-        'http://localhost:5001/api/health',
-        options: Options(receiveTimeout: const Duration(seconds: 3)),
-      );
-      if (mounted) {
-        setState(() => _serverOnline = response.statusCode == 200);
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() => _serverOnline = false);
-      }
-    }
+
+  // Future<void> _checkServerStatus() async {
+  //   try {
+  //     final dio = Dio();
+  //     final response = await dio.get(
+  //       'http://10.43.139.250:5001/api/health',
+  //       options: Options(
+  //         receiveTimeout: const Duration(seconds: 10),
+  //         sendTimeout: const Duration(seconds: 10),
+  //       ),
+  //     );
+  //     if (mounted) {
+  //       setState(() => _serverOnline = response.statusCode == 200);
+  //     }
+  //     debugPrint('✅ Server status check: ${response.statusCode}');
+  //   } catch (e) {
+  //     if (mounted) {
+  //       setState(() => _serverOnline = false);
+  //     }
+  //     debugPrint('❌ Server status check failed: $e');
+  //   }
+  // }
+
+  void _onRoleSelected(String role) {
+    setState(() {
+      _selectedRole = role;
+      // Find the user with the selected role and populate the text fields
+      final user = _demoUsers.firstWhere((user) => user['role'] == role);
+      _usernameController.text = user['username']!;
+      _passwordController.text = user['password']!;
+    });
+    debugPrint('🎯 Role selected: $role, username: ${_usernameController.text}');
   }
 
   @override
@@ -92,7 +176,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final screenSize = MediaQuery.sizeOf(context);
     final isMobile = screenSize.width < 600;
     final isTablet = screenSize.width >= 600 && screenSize.width < 1024;
-    
+
     return Scaffold(
       body: Container(
         decoration: const BoxDecoration(
@@ -133,30 +217,30 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     );
   }
 
-  // Responsive layout calculations
+  // ... (all the responsive layout methods remain the same)
   double _getHorizontalPadding(double screenWidth) {
-    if (screenWidth < 600) return 20; // Mobile
-    if (screenWidth < 1024) return 80; // Tablet
-    if (screenWidth < 1440) return 200; // Small desktop
-    return 300; // Large desktop
+    if (screenWidth < 600) return 20;
+    if (screenWidth < 1024) return 80;
+    if (screenWidth < 1440) return 200;
+    return 300;
   }
 
   double _getVerticalPadding(double screenHeight) {
-    if (screenHeight < 700) return 20; // Small screens
-    if (screenHeight < 900) return 40; // Medium screens
-    return 60; // Large screens
+    if (screenHeight < 700) return 20;
+    if (screenHeight < 900) return 40;
+    return 60;
   }
 
   double _getMaxWidth(double screenWidth) {
-    if (screenWidth < 600) return 400; // Mobile
-    if (screenWidth < 1024) return 450; // Tablet
-    return 500; // Desktop
+    if (screenWidth < 600) return 400;
+    if (screenWidth < 1024) return 450;
+    return 500;
   }
 
   double _getHeaderSpacing(double screenHeight) {
-    if (screenHeight < 700) return 24;
-    if (screenHeight < 900) return 32;
-    return 40;
+    if (screenHeight < 700) return 20;
+    if (screenHeight < 900) return 26;
+    return 30;
   }
 
   double _getFooterSpacing(double screenHeight) {
@@ -166,8 +250,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 
   Widget _buildHeader(bool isMobile, bool isTablet) {
-    final iconSize = isMobile ? 80.0 : isTablet ? 100.0 : 120.0;
-    final iconInnerSize = isMobile ? 36.0 : isTablet ? 44.0 : 56.0;
+    final iconSize = isMobile
+        ? 80.0
+        : isTablet
+            ? 100.0
+            : 120.0;
+    final iconInnerSize = isMobile
+        ? 36.0
+        : isTablet
+            ? 44.0
+            : 56.0;
 
     return Column(
       children: [
@@ -190,7 +282,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
         // Title
         Text(
-          'All Care Hospital',
+          'app.name'.tr(),
           style: _getTitleStyle(isMobile, isTablet),
           textAlign: TextAlign.center,
         ),
@@ -198,7 +290,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
         // Subtitle
         Text(
-          'Management System',
+          'app.management_system'.tr(),
           style: _getSubtitleStyle(isMobile, isTablet),
           textAlign: TextAlign.center,
         ),
@@ -261,13 +353,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               TextFormField(
                 controller: _usernameController,
                 decoration: _buildInputDecoration(
-                  label: 'Username',
+                  label: 'login.username'.tr(),
                   icon: Icons.person_outline,
                   isMobile: isMobile,
                 ),
                 validator: (value) {
                   if (value == null || value.isEmpty) {
-                    return 'Please enter your username';
+                    return 'please_enter_username'.tr();
                   }
                   return null;
                 },
@@ -279,7 +371,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 controller: _passwordController,
                 obscureText: _obscurePassword,
                 decoration: _buildInputDecoration(
-                  label: 'Password',
+                  label: 'login.password'.tr(),
                   icon: Icons.lock_outline,
                   isMobile: isMobile,
                 ).copyWith(
@@ -300,11 +392,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 ),
                 validator: (value) {
                   if (value == null || value.isEmpty) {
-                    return 'Please enter your password';
+                    return 'please_enter_password'.tr();
                   }
                   return null;
                 },
               ),
+              SizedBox(height: isMobile ? 16 : 20),
+
+              // Role Selection Choice Chips
+              _buildRoleSelectionChips(isMobile),
               SizedBox(height: isMobile ? 24 : 32),
 
               // Login Button
@@ -328,11 +424,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           height: isMobile ? 18 : 20,
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
-                            valueColor: const AlwaysStoppedAnimation(Colors.white),
+                            valueColor:
+                                const AlwaysStoppedAnimation(Colors.white),
                           ),
                         )
                       : Text(
-                          'SIGN IN',
+                          'login.sign_in'.tr(),
                           style: AppTextStyles.body.copyWith(
                             fontWeight: FontWeight.w600,
                             color: AppColors.white,
@@ -341,16 +438,81 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         ),
                 ),
               ),
-
-              // Demo credentials for smaller screens
-              if (isMobile) ...[
-                SizedBox(height: 20),
-                _buildDemoCredentials(),
-              ],
             ],
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildRoleSelectionChips(bool isMobile) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'login.select_role'.tr(),
+          style: AppTextStyles.bodySmall.copyWith(
+            color: AppColors.grey600,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        SizedBox(height: isMobile ? 12 : 16),
+        SizedBox(
+          width: double.infinity,
+          child: Wrap(
+            spacing: isMobile ? 4 : 10,
+            runSpacing: isMobile ? 4 : 6,
+            children: _demoUsers
+                .map((user) => _buildRoleChip(
+                      role: user['role']!,
+                      label: user['roleDisplay']!,
+                      isMobile: isMobile,
+                    ))
+                .toList(),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildRoleChip({
+    required String role,
+    required String label,
+    required bool isMobile,
+  }) {
+    final isSelected = _selectedRole == role;
+
+    return ChoiceChip(
+      label: Text(
+        label,
+        style: AppTextStyles.bodySmall.copyWith(
+          color: isSelected ? AppColors.white : AppColors.grey800,
+          fontSize: isMobile ? 13 : 14,
+          fontWeight: FontWeight.w500,
+        ),
+      ),
+      selected: isSelected,
+      onSelected: (selected) {
+        if (selected) {
+          _onRoleSelected(role);
+        }
+      },
+      backgroundColor: AppColors.grey100,
+      selectedColor: AppColors.primary,
+      side: BorderSide(
+        color: isSelected ? AppColors.primary : AppColors.grey400,
+        width: 1,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: AppBorderRadius.borderRadiusMD,
+      ),
+      padding: EdgeInsets.symmetric(
+        horizontal: isMobile ? 6 : 10,
+        vertical: isMobile ? 4 : 5,
+      ),
+      visualDensity: VisualDensity.compact,
+      labelPadding: EdgeInsets.zero,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
     );
   }
 
@@ -442,7 +604,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               ),
               const SizedBox(width: 8),
               Text(
-                _serverOnline ? 'Server Online' : 'Server Offline',
+                _serverOnline
+                    ? 'login.server_online'.tr()
+                    : 'login.server_offline'.tr(),
                 style: AppTextStyles.bodySmall.copyWith(
                   color: AppColors.white.withValues(alpha: 0.9),
                   fontWeight: FontWeight.w500,
@@ -451,152 +615,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             ],
           ),
         ),
-
-        // Demo credentials for larger screens
-        if (!isMobile) ...[
-          const SizedBox(height: 16),
-          _buildDemoCredentials(),
-        ],
-
-        // User roles info
-        const SizedBox(height: 16),
-        _buildUserRolesInfo(isMobile, isTablet),
       ],
-    );
-  }
-
-  Widget _buildDemoCredentials() {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.white.withValues(alpha: 0.1),
-        borderRadius: AppBorderRadius.borderRadiusMD,
-      ),
-      child: Column(
-        children: [
-          Text(
-            'Demo Credentials',
-            style: AppTextStyles.bodySmall.copyWith(
-              color: AppColors.white,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 8),
-          _buildUserCredentialsList(),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildUserCredentialsList() {
-    final users = [
-      {'username': 'admin', 'password': 'admin123', 'role': 'Administrator'},
-      {'username': 'reception', 'password': 'Reception123', 'role': 'Receptionist'},
-      {'username': 'manager', 'password': 'Manager123', 'role': 'Manager'},
-      {'username': 'labtech', 'password': 'Labtech123', 'role': 'Lab Technician'},
-      {'username': 'accountant', 'password': 'Accountant123', 'role': 'Accountant'},
-    ];
-
-    return Column(
-      children: users.map((user) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Expanded(
-              flex: 2,
-              child: Text(
-                '${user['username']}: ${user['password']}',
-                style: AppTextStyles.caption.copyWith(
-                  color: AppColors.white.withValues(alpha: 0.8),
-                ),
-              ),
-            ),
-            Expanded(
-              flex: 1,
-              child: Text(
-                '(${user['role']})',
-                style: AppTextStyles.caption.copyWith(
-                  color: AppColors.white.withValues(alpha: 0.6),
-                  fontSize: 10,
-                ),
-                textAlign: TextAlign.right,
-              ),
-            ),
-          ],
-        ),
-      )).toList(),
-    );
-  }
-
-  Widget _buildUserRolesInfo(bool isMobile, bool isTablet) {
-    final roles = {
-      'Administrator': 'Full system access and management',
-      'Receptionist': 'Patient registration and appointments',
-      'Manager': 'Department management and oversight',
-      'Lab Technician': 'Laboratory tests and results',
-      'Accountant': 'Billing and financial management',
-    };
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.white.withValues(alpha: 0.05),
-        borderRadius: AppBorderRadius.borderRadiusMD,
-        border: Border.all(
-          color: AppColors.white.withValues(alpha: 0.1),
-        ),
-      ),
-      child: Column(
-        children: [
-          Text(
-            'User Roles & Permissions',
-            style: AppTextStyles.bodySmall.copyWith(
-              color: AppColors.white,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 8),
-          ...roles.entries.map((entry) => Padding(
-            padding: const EdgeInsets.symmetric(vertical: 2),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: 6,
-                  height: 6,
-                  margin: const EdgeInsets.only(top: 6, right: 8),
-                  decoration: BoxDecoration(
-                    color: AppColors.primary,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-                Expanded(
-                  child: RichText(
-                    text: TextSpan(
-                      children: [
-                        TextSpan(
-                          text: '${entry.key}: ',
-                          style: AppTextStyles.caption.copyWith(
-                            color: AppColors.white.withValues(alpha: 0.9),
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                        TextSpan(
-                          text: entry.value,
-                          style: AppTextStyles.caption.copyWith(
-                            color: AppColors.white.withValues(alpha: 0.7),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          )),
-        ],
-      ),
     );
   }
 

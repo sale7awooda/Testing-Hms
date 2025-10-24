@@ -9,7 +9,7 @@ class SystemStarter {
     this.isWindows = this.platform === 'win32';
     this.isMac = this.platform === 'darwin';
     this.isLinux = this.platform === 'linux';
-    
+
     console.log(`🚀 Starting Hospital Management System on ${this.getPlatformName()}...\n`);
   }
 
@@ -18,20 +18,31 @@ class SystemStarter {
     if (this.isMac) return 'macOS';
     if (this.isLinux) return 'Linux';
     return 'Unknown';
+  }async initializePermissions() {
+  console.log('\n🔐 Initializing role permissions...');
+  
+  try {
+    this.runCommand('node scripts/init-permissions.js');
+    console.log('✅ Permissions initialized successfully');
+    return true;
+  } catch (error) {
+    console.log('❌ Permission initialization failed');
+    return false;
   }
+}
 
   runCommand(command, options = {}) {
     try {
       if (options.async) {
-        return spawn(command, { 
-          shell: true, 
+        return spawn(command, {
+          shell: true,
           stdio: 'inherit',
-          ...options 
+          ...options
         });
       } else {
-        return execSync(command, { 
+        return execSync(command, {
           stdio: 'inherit',
-          ...options 
+          ...options
         });
       }
     } catch (error) {
@@ -77,9 +88,9 @@ class SystemStarter {
 
   async buildFlutterWeb() {
     console.log('\n📱 Building Flutter Web Application...');
-    
+
     const flutterPath = path.join(__dirname, '../hospital_management_client');
-    
+
     if (!fs.existsSync(flutterPath)) {
       console.log('❌ Flutter project not found. Please ensure the project structure is correct.');
       return false;
@@ -106,25 +117,51 @@ class SystemStarter {
     }
   }
 
-  async setupBackend() {
-    console.log('\n⚙️ Setting up Backend Server...');
+  // async setupBackend() {
+  //   console.log('\n⚙️ Setting up Backend Server...');
 
-    try {
-      // Install dependencies
-      console.log('📦 Installing backend dependencies...');
-      this.runCommand('npm install');
+  //   try {
+  //     // Install dependencies
+  //     console.log('📦 Installing backend dependencies...');
+  //     this.runCommand('npm install');
 
-      // Initialize database
-      console.log('🗄️ Initializing database...');
-      this.runCommand('npm run init-db');
+  //     // Initialize database
+  //     console.log('🗄️ Initializing database...');
+  //     this.runCommand('npm run init-db');
+  //     // initialize permissions 
+  //     console.log('🔐 Initializing role permissions...');
+  //     execSync('node scripts/init-permissions.js', { stdio: 'inherit' });
+  //     console.log('✅ Backend setup completed');
+  //     return true;
+  //   } catch (error) {
+  //     console.log('❌ Backend setup failed');
+  //     return false;
+  //   }
+  // }
+async setupBackend() {
+  console.log('\n⚙️ Setting up Backend Server...');
 
-      console.log('✅ Backend setup completed');
-      return true;
-    } catch (error) {
-      console.log('❌ Backend setup failed');
+  try {
+    // Install dependencies
+    console.log('📦 Installing backend dependencies...');
+    this.runCommand('npm install');
+
+    // Initialize database
+    console.log('🗄️ Initializing database...');
+    this.runCommand('npm run init-db');
+
+    // Initialize permissions
+    if (!await this.initializePermissions()) {
       return false;
     }
+
+    console.log('✅ Backend setup completed');
+    return true;
+  } catch (error) {
+    console.log('❌ Backend setup failed');
+    return false;
   }
+}
 
   getNetworkIPs() {
     const interfaces = os.networkInterfaces();
@@ -143,22 +180,22 @@ class SystemStarter {
 
   displayAccessInfo() {
     const ips = this.getNetworkIPs();
-    
+
     console.log('\n🎉 Hospital Management System is ready!');
     console.log('\n📱 Access URLs:');
     console.log(`   Local: http://localhost:5000`);
-    
+
     if (ips.length > 0) {
       console.log('\n🌐 Network Access:');
       ips.forEach(ip => {
         console.log(`   http://${ip}:5000`);
       });
     }
-    
+
     console.log('\n🔑 Default Login Credentials:');
     console.log('   Username: admin');
     console.log('   Password: admin123');
-    
+
     console.log('\n⚡ Server is running... Press Ctrl+C to stop');
   }
 

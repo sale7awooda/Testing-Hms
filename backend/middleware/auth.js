@@ -8,9 +8,11 @@ const authMiddleware = async (req, res, next) => {
     const token = req.header('Authorization')?.replace('Bearer ', '');
     
     if (!token) {
+      console.log('❌ No token provided');
       return res.status(401).json({ error: 'No token, authorization denied' });
     }
 
+    console.log('🔐 Token received, verifying...');
     const decoded = jwt.verify(token, JWT_SECRET);
     
     // Get user from database
@@ -23,12 +25,28 @@ const authMiddleware = async (req, res, next) => {
     );
 
     if (!user) {
+      console.log('❌ User not found or inactive for ID:', decoded.userId);
       return res.status(401).json({ error: 'Token is not valid' });
     }
+
+    console.log('✅ User authenticated:', { 
+      id: user.id, 
+      username: user.username, 
+      role: user.role 
+    });
 
     req.user = user;
     next();
   } catch (error) {
+    console.error('💥 Auth middleware error:', error.message);
+    
+    if (error.name === 'JsonWebTokenError') {
+      return res.status(401).json({ error: 'Invalid token' });
+    }
+    if (error.name === 'TokenExpiredError') {
+      return res.status(401).json({ error: 'Token expired' });
+    }
+    
     res.status(401).json({ error: 'Token is not valid' });
   }
 };

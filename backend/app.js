@@ -1,84 +1,115 @@
+// app.js
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const path = require('path');
+const fs = require('fs'); // ADD THIS IMPORT
 const { initDatabase } = require('./config/database');
 
-// Import routes
+// Import all routes
 const authRoutes = require('./routes/auth');
 const patientRoutes = require('./routes/patients');
 const appointmentRoutes = require('./routes/appointments');
 const laboratoryRoutes = require('./routes/laboratory');
-const billingRoutes = require('./routes/billing');
+const billingRoutes = require('./routes/billingRoutes');
 const hrRoutes = require('./routes/hr');
 const reportsRoutes = require('./routes/reports');
 const settingsRoutes = require('./routes/settings');
+const medicalProfessionalsRoutes = require('./routes/medicalProfessionals');
+
+// Import new patient journey routes
+const admissionRoutes = require('./routes/admissionRoutes');
+const operationRoutes = require('./routes/operationRoutes');
+const nurseRoutes = require('./routes/nurseRoutes');
+const paymentRoutes = require('./routes/paymentRoutes');
 
 const app = express();
-// const PORT = process.env.PORT || 5000;
-const PORT = process.env.PORT || 5001; // Change to 5001 or any available port
+const PORT = process.env.PORT || 5001;
 
-// Get local network IPs dynamically
+// Configuration
+const CONFIG = {
+    RATE_LIMIT: {
+        windowMs: 15 * 60 * 1000, // 15 minutes
+        max: 1000
+    },
+    STATIC_FILE_CACHE: '1h',
+    BODY_PARSER_LIMIT: '10mb'
+};
+
+// Network configuration
 const os = require('os');
 const interfaces = os.networkInterfaces();
 
-// Define allowed origins - UPDATED FOR FLUTTER WEB DEVELOPMENT
-const allowedOrigins = [
-    // Flutter Web development servers (common ports)
-    'http://localhost:3000',
-    'http://localhost:5000',
-    'http://localhost:8080',
-    'http://localhost:8081',
-    'http://localhost:8000',
-    'http://localhost:9000',
-    'http://127.0.0.1:3000',
-    'http://127.0.0.1:5000',
-    'http://127.0.0.1:8080',
-    'http://127.0.0.1:8081',
-    'http://127.0.0.1:8000',
-    'http://127.0.0.1:9000',
+// Enhanced CORS configuration for development and production
+const configureCorsOrigins = () => {
+    const origins = [
+        // Development servers
+        'http://localhost:3000',
+        'http://localhost:5000',
+        'http://localhost:5001',
+        'http://localhost:8080',
+        'http://localhost:8081',
+        'http://localhost:8000',
+        'http://localhost:9000',
+        'http://127.0.0.1:3000',
+        'http://127.0.0.1:5000',
+        'http://127.0.0.1:5001',
+        'http://127.0.0.1:8080',
+        'http://127.0.0.1:8081',
+        'http://127.0.0.1:8000',
+        'http://127.0.0.1:9000',
 
-    // Flutter Web random development ports (pattern)
-    /http:\/\/localhost:\d+/,
-    /http:\/\/127.0.0.1:\d+/,
-];
+        // Development patterns
+        /http:\/\/localhost:\d+/,
+        /http:\/\/127.0.0.1:\d+/,
+    ];
 
-// Add dynamic local IPs
-for (const interfaceName in interfaces) {
-    for (const interface of interfaces[interfaceName]) {
-        if (interface.family === 'IPv4' && !interface.internal) {
-            allowedOrigins.push(`http://${interface.address}:3000`);
-            allowedOrigins.push(`http://${interface.address}:5000`);
-            allowedOrigins.push(`http://${interface.address}:8080`);
-            allowedOrigins.push(`http://${interface.address}:8081`);
-            // Add pattern for dynamic ports on network IPs
-            allowedOrigins.push(new RegExp(`http://${interface.address}:\\d+`));
+    // Add production domains if needed
+    if (process.env.NODE_ENV === 'production') {
+        origins.push(
+            'https://your-production-domain.com',
+            'https://www.your-production-domain.com'
+        );
+    }
+
+    // Add dynamic local IPs for network access
+    for (const interfaceName in interfaces) {
+        for (const interface of interfaces[interfaceName]) {
+            if (interface.family === 'IPv4' && !interface.internal) {
+                origins.push(
+                    `http://${interface.address}:3000`,
+                    `http://${interface.address}:5000`,
+                    `http://${interface.address}:5001`,
+                    `http://${interface.address}:8080`,
+                    `http://${interface.address}:8081`
+                );
+                origins.push(new RegExp(`http://${interface.address}:\\d+`));
+            }
         }
     }
-}
 
-console.log('Allowed CORS origins:', allowedOrigins);
+    return origins;
+};
+
+const allowedOrigins = configureCorsOrigins();
 
 // Security middleware
 app.use(helmet({
-    contentSecurityPolicy: false, // Disable for Flutter Web
+    contentSecurityPolicy: false, // Disable for Flutter Web compatibility
+    crossOriginEmbedderPolicy: false
 }));
 
 // Rate limiting
-const limiter = rateLimit({
-    windowMs: 15 * 60 * 1000, // 15 minutes
-    max: 1000 // Increase limit for web assets
-});
+const limiter = rateLimit(CONFIG.RATE_LIMIT);
 app.use(limiter);
 
-// CORS configuration for local network - UPDATED
+// Enhanced CORS configuration
 app.use(cors({
-    origin: function (origin, callback) {
-        // Allow requests with no origin (like mobile apps or curl requests)
+    origin: (origin, callback) => {
+        // Allow requests with no origin (mobile apps, curl, etc.)
         if (!origin) return callback(null, true);
 
-        // Check if origin matches any allowed pattern
         const isAllowed = allowedOrigins.some(allowed => {
             if (typeof allowed === 'string') {
                 return allowed === origin;
@@ -87,115 +118,294 @@ app.use(cors({
             }
             return false;
         });
+
         if (isAllowed) {
             console.log('✅ CORS allowed for origin:', origin);
-            return callback(null, true);
+            callback(null, true);
         } else {
             console.log('❌ CORS blocked origin:', origin);
-            const msg = 'The CORS policy for this site does not allow access from the specified Origin.';
-            return callback(new Error(msg), false);
+            callback(new Error('CORS policy: Origin not allowed'), false);
         }
     },
     credentials: true,
-    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With']
+    methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
+    allowedHeaders: [
+        'Content-Type',
+        'Authorization',
+        'X-Requested-With',
+        'Accept',
+        'Origin',
+        'Cache-Control'
+    ],
+    exposedHeaders: [
+        'Content-Range',
+        'X-Content-Range'
+    ],
+    maxAge: 86400 // 24 hours
 }));
 
-// Handle preflight requests
+// Handle preflight requests globally
 app.options('*', cors());
 
 // Body parsing middleware
-app.use(express.json({ limit: '10mb' }));
-app.use(express.urlencoded({ extended: true }));
+app.use(express.json({ limit: CONFIG.BODY_PARSER_LIMIT }));
+app.use(express.urlencoded({ extended: true, limit: CONFIG.BODY_PARSER_LIMIT }));
 
-// Serve static files from Flutter Web build
-const flutterBuildPath = path.join(__dirname, '../hospital_management_client/build/web');
-console.log('Serving Flutter build from:', flutterBuildPath);
+// Request logging middleware
+app.use((req, res, next) => {
+    console.log(`${new Date().toISOString()} - ${req.method} ${req.path}`, {
+        ip: req.ip,
+        userAgent: req.get('User-Agent'),
+        contentType: req.get('Content-Type')
+    });
+    next();
+});
 
-// Serve static files with proper caching and MIME types
-app.use(express.static(flutterBuildPath, {
-    index: false,
-    etag: true,
-    lastModified: true,
-    maxAge: '1h',
-    setHeaders: (res, path) => {
-        if (path.endsWith('.js')) {
-            res.setHeader('Content-Type', 'application/javascript');
-        } else if (path.endsWith('.css')) {
-            res.setHeader('Content-Type', 'text/css');
-        } else if (path.endsWith('.wasm')) {
-            res.setHeader('Content-Type', 'application/wasm');
+// Static file serving configuration
+const configureStaticFiles = () => {
+    const flutterBuildPath = path.join(__dirname, '../hospital_management_client/build/web');
+    console.log('📁 Serving Flutter build from:', flutterBuildPath);
+
+    return express.static(flutterBuildPath, {
+        index: false,
+        etag: true,
+        lastModified: true,
+        maxAge: CONFIG.STATIC_FILE_CACHE,
+        setHeaders: (res, filePath) => {
+            // Set proper MIME types for Flutter Web assets
+            if (filePath.endsWith('.js')) {
+                res.setHeader('Content-Type', 'application/javascript');
+            } else if (filePath.endsWith('.css')) {
+                res.setHeader('Content-Type', 'text/css');
+            } else if (filePath.endsWith('.wasm')) {
+                res.setHeader('Content-Type', 'application/wasm');
+            } else if (filePath.endsWith('.png')) {
+                res.setHeader('Content-Type', 'image/png');
+            } else if (filePath.endsWith('.jpg') || filePath.endsWith('.jpeg')) {
+                res.setHeader('Content-Type', 'image/jpeg');
+            }
         }
-    }
-}));
+    });
+};
 
-// API routes
-app.use('/api/auth', authRoutes);
-app.use('/api/patients', patientRoutes);
-app.use('/api/appointments', appointmentRoutes);
-app.use('/api/laboratory', laboratoryRoutes);
-app.use('/api/billing', billingRoutes);
-app.use('/api/hr', hrRoutes);
-app.use('/api/reports', reportsRoutes);
-app.use('/api/settings', settingsRoutes);
+// Only serve static files if Flutter build exists
+const flutterBuildPath = path.join(__dirname, '../hospital_management_client/build/web');
+if (fs.existsSync(flutterBuildPath)) {
+    app.use(configureStaticFiles());
+    console.log('✅ Flutter static files enabled');
+} else {
+    console.log('⚠️  Flutter build not found, static files disabled');
+}
 
-// Health check endpoint
+// API Route groups
+const apiRoutes = [
+    // Core system routes
+    { path: '/auth', router: authRoutes },
+    { path: '/patients', router: patientRoutes },
+    { path: '/appointments', router: appointmentRoutes },
+    { path: '/laboratory', router: laboratoryRoutes },
+    { path: '/billing', router: billingRoutes },
+    { path: '/hr', router: hrRoutes },
+    { path: '/reports', router: reportsRoutes },
+    { path: '/settings', router: settingsRoutes },
+    { path: '/medical-professionals', router: medicalProfessionalsRoutes},
+    
+    // New patient journey routes
+    { path: '/admissions', router: admissionRoutes },
+    { path: '/operations', router: operationRoutes },
+    { path: '/nurses', router: nurseRoutes },
+    { path: '/payments', router: paymentRoutes }
+];
+
+// Register all API routes
+apiRoutes.forEach(route => {
+    app.use(`/api${route.path}`, route.router);
+    console.log(`✅ Registered API route: /api${route.path}`);
+});
+
+// Health check endpoint with system info
 app.get('/api/health', (req, res) => {
     res.json({
         status: 'OK',
         message: 'Hospital Management System API is running',
-        timestamp: new Date().toISOString()
+        version: '1.0.0',
+        timestamp: new Date().toISOString(),
+        environment: process.env.NODE_ENV || 'development',
+        routes: apiRoutes.map(r => `/api${r.path}`),
+        uptime: process.uptime()
     });
 });
 
-// Serve Flutter Web app for all other routes
-app.get('*', (req, res) => {
-    const indexPath = path.join(flutterBuildPath, 'index.html');
-    console.log('Serving index.html from:', indexPath);
-    res.sendFile(indexPath);
+// System info endpoint
+app.get('/api/system/info', (req, res) => {
+    res.json({
+        server: {
+            nodeVersion: process.version,
+            platform: process.platform,
+            memory: process.memoryUsage(),
+            uptime: process.uptime()
+        },
+        database: {
+            type: 'SQLite',
+            status: 'connected'
+        },
+        features: {
+            patientManagement: true,
+            appointmentScheduling: true,
+            billingSystem: true,
+            laboratory: true,
+            admissions: true,
+            operations: true,
+            nurseManagement: true,
+            paymentProcessing: true,
+            reporting: true
+        }
+    });
 });
 
-// Error handling middleware
-app.use((error, req, res, next) => {
-    console.error('Error:', error);
+// Serve Flutter Web app for all non-API routes (only if build exists)
+app.get('*', (req, res, next) => {
+    // Skip API routes
+    if (req.path.startsWith('/api/')) {
+        return next();
+    }
+    
+    const indexPath = path.join(__dirname, '../hospital_management_client/build/web', 'index.html');
+    
+    if (fs.existsSync(indexPath)) {
+        res.sendFile(indexPath, (err) => {
+            if (err) {
+                console.error('Error serving index.html:', err);
+                res.status(404).json({ 
+                    error: 'Frontend application not found',
+                    message: 'Flutter web build is not available. Please build the Flutter project first.',
+                    buildInstructions: 'Run: flutter build web --release in the hospital_management_client directory'
+                });
+            }
+        });
+    } else {
+        res.status(404).json({
+            error: 'Frontend not built',
+            message: 'Flutter web application is not built yet.',
+            instructions: {
+                step1: 'cd ../hospital_management_client',
+                step2: 'flutter clean && flutter pub get',
+                step3: 'flutter build web --release',
+                step4: 'Restart the server'
+            },
+            api: {
+                message: 'API is running correctly',
+                health: '/api/health',
+                endpoints: apiRoutes.map(r => `/api${r.path}`)
+            }
+        });
+    }
+});
 
-    // Handle CORS errors specifically
+// Enhanced error handling middleware
+app.use((error, req, res, next) => {
+    console.error('🚨 Error:', {
+        message: error.message,
+        stack: error.stack,
+        url: req.url,
+        method: req.method,
+        ip: req.ip
+    });
+
+    // CORS errors
     if (error.message.includes('CORS')) {
         return res.status(403).json({
             error: 'CORS Error',
-            message: error.message
+            message: 'Cross-Origin Request Blocked',
+            details: error.message
         });
     }
 
-    res.status(500).json({ error: 'Internal server error' });
+    // Database errors
+    if (error.code && error.code.startsWith('SQLITE_')) {
+        return res.status(500).json({
+            error: 'Database Error',
+            message: 'A database error occurred',
+            code: error.code
+        });
+    }
+
+    // Validation errors
+    if (error.name === 'ValidationError') {
+        return res.status(400).json({
+            error: 'Validation Error',
+            message: error.message,
+            details: error.details
+        });
+    }
+
+    // Default error response
+    res.status(500).json({
+        error: 'Internal Server Error',
+        message: process.env.NODE_ENV === 'production' 
+            ? 'Something went wrong' 
+            : error.message,
+        ...(process.env.NODE_ENV === 'development' && { stack: error.stack })
+    });
 });
 
-// 404 handler for API routes only
+// 404 handler for API routes
 app.use('/api/*', (req, res) => {
-    res.status(404).json({ error: 'API endpoint not found' });
+    res.status(404).json({
+        error: 'Endpoint Not Found',
+        message: `API endpoint ${req.method} ${req.originalUrl} does not exist`,
+        availableEndpoints: apiRoutes.map(r => `/api${r.path}`)
+    });
 });
 
-// Initialize database and start server
+// Graceful shutdown handling
+const gracefulShutdown = (signal) => {
+    console.log(`\n📢 Received ${signal}. Starting graceful shutdown...`);
+    
+    if (server) {
+        server.close((err) => {
+            if (err) {
+                console.error('Error during shutdown:', err);
+                process.exit(1);
+            }
+            
+            console.log('✅ HTTP server closed.');
+            console.log('👋 Hospital Management System shut down gracefully.');
+            process.exit(0);
+        });
+
+        // Force close after 10 seconds
+        setTimeout(() => {
+            console.log('⚠️  Forcing shutdown after timeout');
+            process.exit(1);
+        }, 10000);
+    } else {
+        process.exit(0);
+    }
+};
+
+// Initialize and start server
 const startServer = async () => {
     try {
+        console.log('🚀 Initializing Hospital Management System...');
+        
+        // Initialize database (this now includes all default data)
         await initDatabase();
-        console.log('Database initialized successfully');
+        console.log('✅ Database initialized successfully');
 
-        app.listen(PORT, '0.0.0.0', () => {
-            console.log(`Hospital Management Server running on port ${PORT}`);
-            console.log(`Local: http://localhost:${PORT}`);
-            console.log(`Network: http://YOUR_LOCAL_IP:${PORT}`);
-            console.log('\n📱 Access the system at:');
-            console.log(`   Local: http://localhost:${PORT}`);
-            console.log(`   Network: Use your computer's IP address`);
-            console.log('\n🔑 Default Login:');
-            console.log('   Username: admin');
-            console.log('   Password: admin123');
-            console.log('\n🌐 CORS Configuration:');
-            console.log('   Allowing all localhost ports for Flutter Web development');
-
-            // Log the actual network IPs
-            console.log('\n🌐 Network IPs:');
+        // Start server
+        const server = app.listen(PORT, '0.0.0.0', () => {
+            console.log('\n🏥 Hospital Management System Started Successfully!');
+            console.log('='.repeat(60));
+            console.log(`📍 Server running on port: ${PORT}`);
+            console.log(`🌐 Environment: ${process.env.NODE_ENV || 'development'}`);
+            console.log(`📊 API Routes: ${apiRoutes.length} routes registered`);
+            
+            console.log('\n🔗 Access URLs:');
+            console.log(`   Local:  http://localhost:${PORT}`);
+            
+            // Log network IPs
+            console.log('\n🌍 Network Access:');
             for (const interfaceName in interfaces) {
                 for (const interface of interfaces[interfaceName]) {
                     if (interface.family === 'IPv4' && !interface.internal) {
@@ -203,13 +413,51 @@ const startServer = async () => {
                     }
                 }
             }
+
+            console.log('\n📋 Available Services:');
+            console.log('   ✅ Patient Registration & Management');
+            console.log('   ✅ Appointment Scheduling');
+            console.log('   ✅ Admission & Discharge');
+            console.log('   ✅ Operation Theater Management');
+            console.log('   ✅ Nurse Assignment & Management');
+            console.log('   ✅ Billing & Payment Processing');
+            console.log('   ✅ Laboratory Management');
+            console.log('   ✅ HR & Staff Management');
+            console.log('   ✅ Reports & Analytics');
+            console.log('   ✅ System Settings');
+
+            console.log('\n👥 Default Users:');
+            console.log('   🔑 Admin: admin / admin123');
+            console.log('   📞 Reception: reception / Reception123');
+            console.log('   👨‍⚕️ Doctor: drjohn / Doctor123');
+            console.log('   👩‍⚕️ Nurse: nurseemily / Nurse123');
+            console.log('   🔬 Lab Tech: labtech / Labtech123');
+
+            console.log('\n⚡ Health Check:');
+            console.log(`   http://localhost:${PORT}/api/health`);
+
+            console.log('\n📚 API Documentation:');
+            console.log(`   All endpoints available at: http://localhost:${PORT}/api/`);
+            
+            console.log('='.repeat(60));
         });
+
+        // Setup graceful shutdown
+        process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+        process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+
+        return server;
+
     } catch (error) {
-        console.error('Failed to start server:', error);
+        console.error('💥 Failed to start server:', error);
         process.exit(1);
     }
 };
 
-startServer();
+// Start the application
+let server;
+startServer().then(s => {
+    server = s;
+});
 
-module.exports = app;
+module.exports = { app, server };

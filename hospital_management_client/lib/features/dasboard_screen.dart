@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:easy_localization/easy_localization.dart';
+import 'package:hospital_management_client/core/providers/providers.dart';
 
 import '../../app/theme.dart';
-import '../../shared/widgets/side_menu.dart';
 
 class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({super.key});
@@ -15,13 +15,15 @@ class DashboardScreen extends ConsumerStatefulWidget {
 class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   @override
   Widget build(BuildContext context) {
+    // Watch for locale changes to force rebuild
+    // ignore: unused_local_variable
+    final currentLocale = ref.watch(localeProvider);
+    
     final screenSize = MediaQuery.sizeOf(context);
     final isMobile = screenSize.width < 600;
     final isTablet = screenSize.width >= 600 && screenSize.width < 1024;
 
     return Scaffold(
-      // Mobile drawer
-      drawer: isMobile ? const SideMenu() : null,
       body: Container(
         decoration: BoxDecoration(
           gradient: AppColors.primaryGradient,
@@ -49,7 +51,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       ),
     );
   }
-
   // Responsive layout calculations
   EdgeInsets _getContentPadding(double screenWidth) {
     if (screenWidth < 600) {
@@ -173,7 +174,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           isMobile: isMobile,
         ),
         _StatCard(
-          title: 'pending_lab_tests'.tr(),
+          title: 'pending_tests'.tr(),
           value: '12',
           icon: Icons.science_outlined,
           color: AppColors.warning,
@@ -185,7 +186,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           isMobile: isMobile,
         ),
         _StatCard(
-          title: 'monthly_revenue'.tr(),
+          title: 'total_revenue'.tr(),
           value: '\$45,678',
           icon: Icons.attach_money_outlined,
           color: AppColors.secondary,
@@ -216,9 +217,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
   int _getCrossAxisCount(BuildContext context) {
     final screenWidth = MediaQuery.sizeOf(context).width;
-    if (screenWidth < 600) return 2;
-    if (screenWidth < 1024) return 3;
-    if (screenWidth < 1440) return 4;
+    if (screenWidth < 400) return 2;
+    if (screenWidth < 900) return 3;
+    if (screenWidth < 1200) return 4;
     return 5;
   }
 
@@ -457,14 +458,14 @@ class _StatCard extends StatelessWidget {
       shape: RoundedRectangleBorder(
         borderRadius: AppBorderRadius.borderRadiusLG,
       ),
-      child: Container(
+      child: Container(width: 150,
         decoration: BoxDecoration(
           gradient: gradient,
           borderRadius: AppBorderRadius.borderRadiusLG,
         ),
         child: Padding(
           padding:
-              isMobile ? const EdgeInsets.all(10) : const EdgeInsets.all(15),
+              isMobile ? const EdgeInsets.all(5) : const EdgeInsets.all(10),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.start,
