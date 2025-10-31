@@ -1,4 +1,4 @@
-// run.js
+// run.js - FIXED
 const { execSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -69,6 +69,9 @@ try {
     } else {
         logInfo('Building Flutter web app...');
         try {
+            // Check if Flutter is available
+            execSync('flutter --version', { stdio: 'pipe' });
+            
             execSync('flutter clean', { cwd: flutterPath, stdio: 'inherit' });
             execSync('flutter pub get', { cwd: flutterPath, stdio: 'inherit' });
             execSync('flutter build web --release', { cwd: flutterPath, stdio: 'inherit' });
@@ -85,8 +88,8 @@ try {
     console.log(`\n${colors.bright}🔑 Default Logins:${colors.reset}`);
     console.log('   Admin:      admin / admin123');
     console.log('   Reception:  reception / Reception123');
-    console.log('   Doctor:     drjohn / Doctor123');
-    console.log('   Nurse:      nurseemily / Nurse123');
+    console.log('   Accountant: accountant / Accountant123');
+    console.log('   Lab Tech:   labTech / Labtech123');
     
     console.log(`\n${colors.yellow}⚡ Server running... Press Ctrl+C to stop${colors.reset}\n`);
 

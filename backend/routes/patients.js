@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const patientController = require('../controllers/patientController');
-const { authMiddleware } = require('../middleware/auth');
+const { authenticate } = require('../middleware/auth');
 const { checkPermission } = require('../middleware/permissions');
 
 // Request logging middleware
@@ -21,7 +21,7 @@ const requestLogger = (req, res, next) => {
 
 router.use(requestLogger);
 
-// Route definitions
+// Route definitions - CORRECT MODULE NAME 'patients'
 const routes = [
   {
     path: '/stats/today',
@@ -69,7 +69,7 @@ const routes = [
 
 // Register routes
 routes.forEach(route => {
-  const middlewares = [authMiddleware];
+  const middlewares = [authenticate];
   
   if (route.permissions) {
     middlewares.push(checkPermission(...route.permissions));

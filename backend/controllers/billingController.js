@@ -1,363 +1,156 @@
-// const { runQuery, getQuery, getOne } = require('../config/database');
-
-// const billingController = {
-//   createBilling: async (req, res) => {
-//     try {
-//       const { patientId, items, paymentMethod = 'cash', paymentReference = '' } = req.body;
-
-//       // Calculate total amount
-//       const totalAmount = items.reduce((sum, item) => sum + (item.quantity * item.unitPrice), 0);
-
-//       // Start transaction
-//       const billingResult = await runQuery(
-//         `INSERT INTO billing (patient_id, total_amount, payment_method, payment_reference) 
-//          VALUES (?, ?, ?, ?)`,
-//         [patientId, totalAmount, paymentMethod, paymentReference]
-//       );
-
-//       // Insert billing items
-//       for (const item of items) {
-//         await runQuery(
-//           `INSERT INTO billing_items (billing_id, description, quantity, unit_price, total_price) 
-//            VALUES (?, ?, ?, ?, ?)`,
-//           [billingResult.id, item.description, item.quantity, item.unitPrice, item.quantity * item.unitPrice]
-//         );
-//       }
-
-//       // Get created billing with details
-//       const billings = await getQuery(`
-//         SELECT b.*, p.full_name as patient_name, p.patient_id, p.phone, p.insurance_details,
-//                (SELECT GROUP_CONCAT(description || ' (' || quantity || ' x ' || unit_price || ')') 
-//                 FROM billing_items WHERE billing_id = b.id) as items_description
-//         FROM billing b
-//         LEFT JOIN patients p ON b.patient_id = p.id
-//         WHERE b.id = ?
-//       `, [billingResult.id]);
-
-//       const billingItems = await getQuery(`
-//         SELECT * FROM billing_items WHERE billing_id = ?
-//       `, [billingResult.id]);
-
-//       res.status(201).json({
-//         message: 'Billing created successfully',
-//         billing: { ...billings[0], items: billingItems }
-//       });
-//     } catch (error) {
-//       console.error('Create billing error:', error);
-//       res.status(500).json({ error: 'Server error creating billing' });
-//     }
-//   },
-
-//   getBillings: async (req, res) => {
-//     try {
-//       const { patientId, isPaid, startDate, endDate, page = 1, limit = 50 } = req.query;
-//       const offset = (page - 1) * limit;
-
-//       let query = `
-//         SELECT b.*, p.full_name as patient_name, p.patient_id
-//         FROM billing b
-//         LEFT JOIN patients p ON b.patient_id = p.id
-//         WHERE 1=1
-//       `;
-//       let countQuery = `SELECT COUNT(*) as total FROM billing b WHERE 1=1`;
-//       const params = [];
-
-//       if (patientId) {
-//         query += ` AND b.patient_id = ?`;
-//         countQuery += ` AND b.patient_id = ?`;
-//         params.push(patientId);
-//       }
-
-//       if (isPaid !== undefined) {
-//         query += ` AND b.is_paid = ?`;
-//         countQuery += ` AND b.is_paid = ?`;
-//         params.push(isPaid === 'true' ? 1 : 0);
-//       }
-
-//       if (startDate) {
-//         query += ` AND DATE(b.billing_date) >= ?`;
-//         countQuery += ` AND DATE(b.billing_date) >= ?`;
-//         params.push(startDate);
-//       }
-
-//       if (endDate) {
-//         query += ` AND DATE(b.billing_date) <= ?`;
-//         countQuery += ` AND DATE(b.billing_date) <= ?`;
-//         params.push(endDate);
-//       }
-
-//       query += ` ORDER BY b.billing_date DESC LIMIT ? OFFSET ?`;
-//       params.push(parseInt(limit), offset);
-
-//       const billings = await getQuery(query, params);
-//       const countResult = await getQuery(countQuery, params.slice(0, params.length - 2));
-
-//       // Get items for each billing
-//       for (let billing of billings) {
-//         const items = await getQuery('SELECT * FROM billing_items WHERE billing_id = ?', [billing.id]);
-//         billing.items = items;
-//       }
-
-//       res.json({
-//         billings,
-//         pagination: {
-//           page: parseInt(page),
-//           limit: parseInt(limit),
-//           total: countResult[0].total,
-//           pages: Math.ceil(countResult[0].total / limit)
-//         }
-//       });
-//     } catch (error) {
-//       console.error('Get billings error:', error);
-//       res.status(500).json({ error: 'Server error fetching billings' });
-//     }
-//   },
-
-//   getBilling: async (req, res) => {
-//     try {
-//       const { id } = req.params;
-
-//       const billings = await getQuery(`
-//         SELECT b.*, p.full_name as patient_name, p.patient_id, p.phone, p.address, p.insurance_details
-//         FROM billing b
-//         LEFT JOIN patients p ON b.patient_id = p.id
-//         WHERE b.id = ?
-//       `, [id]);
-
-//       if (billings.length === 0) {
-//         return res.status(404).json({ error: 'Billing not found' });
-//       }
-
-//       const billingItems = await getQuery('SELECT * FROM billing_items WHERE billing_id = ?', [id]);
-
-//       res.json({ ...billings[0], items: billingItems });
-//     } catch (error) {
-//       console.error('Get billing error:', error);
-//       res.status(500).json({ error: 'Server error fetching billing' });
-//     }
-//   },
-
-//   updateBillingPayment: async (req, res) => {
-//     try {
-//       const { id } = req.params;
-//       const { paidAmount, paymentMethod, paymentReference } = req.body;
-
-//       const billing = await getOne('SELECT * FROM billing WHERE id = ?', [id]);
-//       if (!billing) {
-//         return res.status(404).json({ error: 'Billing not found' });
-//       }
-
-//       const newPaidAmount = parseFloat(paidAmount) || 0;
-//       const totalPaid = parseFloat(billing.paid_amount) + newPaidAmount;
-//       const isPaid = totalPaid >= parseFloat(billing.total_amount);
-
-//       const result = await runQuery(
-//         `UPDATE billing SET paid_amount = ?, payment_method = ?, payment_reference = ?,
-//          payment_date = datetime("now"), is_paid = ? WHERE id = ?`,
-//         [totalPaid, paymentMethod, paymentReference, isPaid ? 1 : 0, id]
-//       );
-
-//       if (result.changes === 0) {
-//         return res.status(404).json({ error: 'Billing not found' });
-//       }
-
-//       const updatedBilling = await getOne('SELECT * FROM billing WHERE id = ?', [id]);
-//       res.json({
-//         message: 'Payment updated successfully',
-//         billing: updatedBilling
-//       });
-//     } catch (error) {
-//       console.error('Update billing payment error:', error);
-//       res.status(500).json({ error: 'Server error updating payment' });
-//     }
-//   },
-
-//   deleteBilling: async (req, res) => {
-//     try {
-//       const { id } = req.params;
-
-//       // Delete billing items first (cascade)
-//       await runQuery('DELETE FROM billing_items WHERE billing_id = ?', [id]);
-      
-//       const result = await runQuery('DELETE FROM billing WHERE id = ?', [id]);
-
-//       if (result.changes === 0) {
-//         return res.status(404).json({ error: 'Billing not found' });
-//       }
-
-//       res.json({ message: 'Billing deleted successfully' });
-//     } catch (error) {
-//       console.error('Delete billing error:', error);
-//       res.status(500).json({ error: 'Server error deleting billing' });
-//     }
-//   },
-
-//   getFinancialSummary: async (req, res) => {
-//     try {
-//       const { startDate, endDate } = req.query;
-
-//       let dateFilter = '';
-//       const params = [];
-
-//       if (startDate && endDate) {
-//         dateFilter = 'WHERE DATE(billing_date) BETWEEN ? AND ?';
-//         params.push(startDate, endDate);
-//       }
-
-//       const summary = await getQuery(`
-//         SELECT 
-//           COUNT(*) as total_bills,
-//           SUM(total_amount) as total_revenue,
-//           SUM(paid_amount) as total_collected,
-//           SUM(CASE WHEN is_paid = 1 THEN total_amount ELSE 0 END) as paid_amount,
-//           SUM(CASE WHEN is_paid = 0 THEN total_amount ELSE 0 END) as pending_amount
-//         FROM billing 
-//         ${dateFilter}
-//       `, params);
-
-//       const paymentMethods = await getQuery(`
-//         SELECT 
-//           payment_method,
-//           COUNT(*) as bill_count,
-//           SUM(total_amount) as total_amount
-//         FROM billing 
-//         ${dateFilter}
-//         GROUP BY payment_method
-//       `, params);
-
-//       res.json({
-//         summary: summary[0],
-//         paymentMethods
-//       });
-//     } catch (error) {
-//       console.error('Get financial summary error:', error);
-//       res.status(500).json({ error: 'Server error fetching financial summary' });
-//     }
-//   }
-// };
-
-// module.exports = billingController;
-//? new file
-const { runQuery, getQuery, getOne, getDb } = require('../config/database');
+const {
+  runQuery,
+  getQuery,
+  getOne,
+  beginTransaction,
+  commitTransaction,
+  rollbackTransaction
+} = require('../config/database');
 
 const billingController = {
-  createBill: async (req, res) => {
+  // Generate bill automatically when appointment is created
+  generateAppointmentBill: async (appointmentId, userId) => {
+    let transactionStarted = false;
+    
     try {
-      const { patient_id, bill_date, due_date, items, total_amount, notes } = req.body;
+      console.log('💰 Generating bill for appointment:', appointmentId);
       
-      if (!patient_id || !bill_date || !due_date || !items || !total_amount) {
-        return res.status(400).json({ error: 'Patient ID, dates, items, and total amount are required' });
+      // Get appointment details
+      const appointment = await getOne(`
+        SELECT a.*, p.id as patient_id, p.full_name, p.has_insurance, 
+               ms.consultation_fee, ms.full_name as staff_name
+        FROM appointments a
+        JOIN patients p ON a.patient_id = p.id
+        JOIN medical_staff ms ON a.medical_staff_id = ms.id
+        WHERE a.id = ?
+      `, [appointmentId]);
+
+      if (!appointment) {
+        throw new Error('Appointment not found');
       }
 
-      // Check if patient exists
-      const patient = await getOne('SELECT * FROM patients WHERE id = ?', [patient_id]);
-      if (!patient) {
-        return res.status(404).json({ error: 'Patient not found' });
-      }
+      await beginTransaction();
+      transactionStarted = true;
 
-      const db = await getDb();
+      // Generate bill number
+      const billNumber = `BILL-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
       
-      return new Promise((resolve, reject) => {
-        db.run('BEGIN TRANSACTION', (beginErr) => {
-          if (beginErr) return reject(beginErr);
+      // Calculate due date (7 days from now)
+      const dueDate = new Date();
+      dueDate.setDate(dueDate.getDate() + 7);
 
-          // Insert bill
-          db.run(
-            `INSERT INTO bills (patient_id, bill_date, due_date, total_amount, notes, status) 
-             VALUES (?, ?, ?, ?, ?, "pending")`,
-            [patient_id, bill_date, due_date, total_amount, notes],
-            function(insertErr) {
-              if (insertErr) {
-                db.run('ROLLBACK', () => reject(insertErr));
-                return;
-              }
+      // Insert bill
+      const billResult = await runQuery(`
+        INSERT INTO billing (
+          patient_id, appointment_id, bill_number, bill_date, due_date,
+          total_amount, final_amount, payment_status, created_by_id
+        ) VALUES (?, ?, ?, datetime('now'), ?, ?, ?, 'pending', ?)
+      `, [
+        appointment.patient_id,
+        appointmentId,
+        billNumber,
+        dueDate.toISOString().split('T')[0],
+        appointment.service_fee,
+        appointment.service_fee,
+        userId
+      ]);
 
-              const billId = this.lastID;
+      // Add billing item
+      await runQuery(`
+        INSERT INTO billing_items (
+          billing_id, service_type, service_id, service_name, description,
+          quantity, unit_price, total_price
+        ) VALUES (?, 'appointment', ?, ?, ?, 1, ?, ?)
+      `, [
+        billResult.lastID,
+        appointmentId,
+        `${appointment.type} Appointment`,
+        `Appointment with ${appointment.staff_name}`,
+        appointment.service_fee,
+        appointment.service_fee
+      ]);
 
-              // Insert bill items
-              const itemQueries = items.map(item => {
-                return new Promise((itemResolve, itemReject) => {
-                  db.run(
-                    `INSERT INTO bill_items (bill_id, description, quantity, unit_price, amount) 
-                     VALUES (?, ?, ?, ?, ?)`,
-                    [billId, item.description, item.quantity, item.unit_price, item.amount],
-                    itemReject
-                  );
-                });
-              });
+      await commitTransaction();
+      transactionStarted = false;
 
-              Promise.all(itemQueries)
-                .then(() => {
-                  db.run('COMMIT', (commitErr) => {
-                    if (commitErr) {
-                      db.run('ROLLBACK', () => reject(commitErr));
-                      return;
-                    }
-
-                    // Fetch complete bill with items
-                    getOne(
-                      `SELECT b.*, p.full_name, p.patient_id,
-                              (SELECT GROUP_CONCAT(description || ' (' || quantity || ' x ' || unit_price || ')') 
-                               FROM bill_items WHERE bill_id = b.id) as item_details
-                       FROM bills b 
-                       JOIN patients p ON b.patient_id = p.id 
-                       WHERE b.id = ?`,
-                      [billId]
-                    ).then(bill => {
-                      res.status(201).json({
-                        message: 'Bill created successfully',
-                        bill
-                      });
-                      resolve();
-                    }).catch(reject);
-                  });
-                })
-                .catch(error => {
-                  db.run('ROLLBACK', () => reject(error));
-                });
-            }
-          );
-        });
-      });
+      console.log('✅ Bill generated successfully:', billNumber);
+      return billResult.lastID;
 
     } catch (error) {
-      console.error('Create bill error:', error);
-      res.status(500).json({ 
-        error: 'Server error creating bill',
-        details: error.message 
-      });
+      if (transactionStarted) {
+        await rollbackTransaction();
+      }
+      console.error('❌ Error generating bill:', error);
+      throw error;
     }
   },
 
+  // Get all bills with filters
   getBills: async (req, res) => {
     try {
-      const { page = 1, limit = 10, status, patient_id } = req.query;
+      const {
+        page = 1,
+        limit = 10,
+        status,
+        patient_id,
+        payment_method,
+        date_from,
+        date_to
+      } = req.query;
+
       const offset = (page - 1) * limit;
 
       let query = `
-        SELECT b.*, p.full_name, p.patient_id,
-               (SELECT SUM(amount) FROM bill_items WHERE bill_id = b.id) as calculated_total
-        FROM bills b 
-        JOIN patients p ON b.patient_id = p.id 
+        SELECT b.*, p.full_name as patient_name, p.patient_id as patient_record_id,
+               a.type as appointment_type, a.status as appointment_status,
+               u.full_name as created_by_name
+        FROM billing b
+        JOIN patients p ON b.patient_id = p.id
+        LEFT JOIN appointments a ON b.appointment_id = a.id
+        LEFT JOIN users u ON b.created_by_id = u.id
         WHERE 1=1
       `;
+
       let countQuery = `
-        SELECT COUNT(*) as total 
-        FROM bills b 
-        WHERE 1=1
+        SELECT COUNT(*) as total FROM billing b WHERE 1=1
       `;
+
       const params = [];
+      const countParams = [];
 
       if (status) {
-        query += ' AND b.status = ?';
-        countQuery += ' AND b.status = ?';
+        query += ' AND b.payment_status = ?';
+        countQuery += ' AND b.payment_status = ?';
         params.push(status);
+        countParams.push(status);
       }
 
       if (patient_id) {
         query += ' AND b.patient_id = ?';
         countQuery += ' AND b.patient_id = ?';
         params.push(patient_id);
+        countParams.push(patient_id);
+      }
+
+      if (payment_method) {
+        query += ' AND b.payment_method = ?';
+        countQuery += ' AND b.payment_method = ?';
+        params.push(payment_method);
+        countParams.push(payment_method);
+      }
+
+      if (date_from) {
+        query += ' AND DATE(b.bill_date) >= ?';
+        countQuery += ' AND DATE(b.bill_date) >= ?';
+        params.push(date_from);
+        countParams.push(date_from);
+      }
+
+      if (date_to) {
+        query += ' AND DATE(b.bill_date) <= ?';
+        countQuery += ' AND DATE(b.bill_date) <= ?';
+        params.push(date_to);
+        countParams.push(date_to);
       }
 
       query += ' ORDER BY b.bill_date DESC LIMIT ? OFFSET ?';
@@ -365,10 +158,11 @@ const billingController = {
 
       const [bills, countResult] = await Promise.all([
         getQuery(query, params),
-        getQuery(countQuery, params)
+        getQuery(countQuery, countParams)
       ]);
 
       res.json({
+        success: true,
         bills,
         pagination: {
           page: parseInt(page),
@@ -380,123 +174,520 @@ const billingController = {
 
     } catch (error) {
       console.error('Get bills error:', error);
-      res.status(500).json({ 
-        error: 'Server error fetching bills',
-        details: error.message 
+      res.status(500).json({
+        success: false,
+        error: 'Server error fetching bills'
       });
     }
   },
 
+  // Get bill details with items
   getBillDetails: async (req, res) => {
     try {
       const { id } = req.params;
 
-      const [bill, items] = await Promise.all([
-        getOne(
-          `SELECT b.*, p.full_name, p.patient_id, p.phone, p.address
-           FROM bills b 
-           JOIN patients p ON b.patient_id = p.id 
-           WHERE b.id = ?`,
-          [id]
-        ),
-        getQuery(
-          'SELECT * FROM bill_items WHERE bill_id = ? ORDER BY id',
-          [id]
-        )
+      const [bill, items, transactions] = await Promise.all([
+        getOne(`
+          SELECT b.*, p.full_name, p.patient_id, p.phone, p.address,
+                 a.type as appointment_type, a.appointment_date,
+                 ms.full_name as staff_name
+          FROM billing b
+          JOIN patients p ON b.patient_id = p.id
+          LEFT JOIN appointments a ON b.appointment_id = a.id
+          LEFT JOIN medical_staff ms ON a.medical_staff_id = ms.id
+          WHERE b.id = ?
+        `, [id]),
+        getQuery('SELECT * FROM billing_items WHERE billing_id = ?', [id]),
+        getQuery('SELECT * FROM payment_transactions WHERE billing_id = ? ORDER BY created_at DESC', [id])
       ]);
 
       if (!bill) {
-        return res.status(404).json({ error: 'Bill not found' });
+        return res.status(404).json({
+          success: false,
+          error: 'Bill not found'
+        });
       }
 
       res.json({
+        success: true,
         bill: {
           ...bill,
-          items
+          items,
+          transactions
         }
       });
 
     } catch (error) {
       console.error('Get bill details error:', error);
-      res.status(500).json({ 
-        error: 'Server error fetching bill details',
-        details: error.message 
+      res.status(500).json({
+        success: false,
+        error: 'Server error fetching bill details'
       });
     }
   },
 
-  updateBillStatus: async (req, res) => {
+  // Process payment
+  processPayment: async (req, res) => {
+    let transactionStarted = false;
+
     try {
       const { id } = req.params;
-      const { status } = req.body;
+      const {
+        amount,
+        payment_method,
+        bank_name,
+        transaction_id,
+        reference_number,
+        transaction_date,
+        notes
+      } = req.body;
 
-      const validStatuses = ['pending', 'paid', 'overdue', 'cancelled'];
-      if (!validStatuses.includes(status)) {
-        return res.status(400).json({ 
-          error: `Invalid status. Must be one of: ${validStatuses.join(', ')}` 
+      const user = req.user;
+
+      if (!amount || !payment_method) {
+        return res.status(400).json({
+          success: false,
+          error: 'Amount and payment method are required'
         });
       }
 
-      const result = await runQuery(
-        'UPDATE bills SET status = ?, updated_at = datetime("now") WHERE id = ?',
-        [status, id]
-      );
+      await beginTransaction();
+      transactionStarted = true;
 
-      if (result.changes === 0) {
-        return res.status(404).json({ error: 'Bill not found' });
+      // Get current bill
+      const bill = await getOne('SELECT * FROM billing WHERE id = ?', [id]);
+      if (!bill) {
+        await rollbackTransaction();
+        return res.status(404).json({
+          success: false,
+          error: 'Bill not found'
+        });
       }
 
-      const bill = await getOne(
-        `SELECT b.*, p.full_name, p.patient_id
-         FROM bills b 
-         JOIN patients p ON b.patient_id = p.id 
-         WHERE b.id = ?`,
-        [id]
-      );
+      const newPaidAmount = (bill.paid_amount || 0) + parseFloat(amount);
+      const balance = bill.final_amount - newPaidAmount;
+
+      let paymentStatus = 'partial';
+      if (balance <= 0) {
+        paymentStatus = 'paid';
+      }
+
+      // Update bill payment
+      await runQuery(`
+        UPDATE billing SET
+          paid_amount = ?,
+          balance_amount = ?,
+          payment_status = ?,
+          payment_method = ?,
+          payment_date = datetime('now'),
+          bank_name = ?,
+          transaction_id = ?,
+          payment_reference = ?,
+          updated_at = datetime('now')
+        WHERE id = ?
+      `, [
+        newPaidAmount,
+        balance,
+        paymentStatus,
+        payment_method,
+        bank_name,
+        transaction_id,
+        reference_number,
+        id
+      ]);
+
+      // Record payment transaction
+      await runQuery(`
+        INSERT INTO payment_transactions (
+          billing_id, amount, payment_method, bank_name,
+          transaction_id, reference_number, transaction_date,
+          notes, created_by_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `, [
+        id,
+        amount,
+        payment_method,
+        bank_name,
+        transaction_id,
+        reference_number,
+        transaction_date,
+        notes,
+        user.id
+      ]);
+
+      // If payment is completed, update appointment status to scheduled
+      if (paymentStatus === 'paid' && bill.appointment_id) {
+        await runQuery(
+          'UPDATE appointments SET status = ? WHERE id = ?',
+          ['scheduled', bill.appointment_id]
+        );
+      }
+
+      await commitTransaction();
+      transactionStarted = false;
+
+      const updatedBill = await getOne(`
+        SELECT b.*, p.full_name, p.patient_id
+        FROM billing b
+        JOIN patients p ON b.patient_id = p.id
+        WHERE b.id = ?
+      `, [id]);
 
       res.json({
-        message: 'Bill status updated successfully',
-        bill
+        success: true,
+        message: 'Payment processed successfully',
+        bill: updatedBill
       });
 
     } catch (error) {
-      console.error('Update bill status error:', error);
-      res.status(500).json({ 
-        error: 'Server error updating bill status',
-        details: error.message 
+      if (transactionStarted) {
+        await rollbackTransaction();
+      }
+      console.error('Process payment error:', error);
+      res.status(500).json({
+        success: false,
+        error: 'Server error processing payment'
       });
     }
   },
 
-  getBillingStats: async (req, res) => {
+  // Process refund
+  processRefund: async (req, res) => {
+    let transactionStarted = false;
+
     try {
-      const [pendingResult, paidResult, overdueResult, totalRevenueResult] = await Promise.all([
-        getQuery('SELECT COUNT(*) as count, COALESCE(SUM(total_amount), 0) as amount FROM bills WHERE status = "pending"'),
-        getQuery('SELECT COUNT(*) as count, COALESCE(SUM(total_amount), 0) as amount FROM bills WHERE status = "paid"'),
-        getQuery('SELECT COUNT(*) as count, COALESCE(SUM(total_amount), 0) as amount FROM bills WHERE status = "overdue"'),
-        getQuery('SELECT COALESCE(SUM(total_amount), 0) as amount FROM bills WHERE status = "paid"')
+      const { id } = req.params;
+      const {
+        refund_amount,
+        refund_method,
+        reference_number,
+        reason,
+        notes
+      } = req.body;
+
+      const user = req.user;
+
+      // Only accountant/admin can process refunds
+      if (user.role !== 'accountant' && user.role !== 'admin') {
+        return res.status(403).json({
+          success: false,
+          error: 'Only accountants or admins can process refunds'
+        });
+      }
+
+      if (!refund_amount || !refund_method || !reason) {
+        return res.status(400).json({
+          success: false,
+          error: 'Refund amount, method and reason are required'
+        });
+      }
+
+      await beginTransaction();
+      transactionStarted = true;
+
+      // Get current bill
+      const bill = await getOne('SELECT * FROM billing WHERE id = ?', [id]);
+      if (!bill) {
+        await rollbackTransaction();
+        return res.status(404).json({
+          success: false,
+          error: 'Bill not found'
+        });
+      }
+
+      if (refund_amount > bill.paid_amount) {
+        await rollbackTransaction();
+        return res.status(400).json({
+          success: false,
+          error: 'Refund amount cannot exceed paid amount'
+        });
+      }
+
+      // Update bill for refund
+      const newPaidAmount = bill.paid_amount - refund_amount;
+      const newBalance = bill.final_amount - newPaidAmount;
+
+      await runQuery(`
+        UPDATE billing SET
+          paid_amount = ?,
+          balance_amount = ?,
+          payment_status = ?,
+          refund_amount = ?,
+          refund_reason = ?,
+          refund_date = datetime('now'),
+          refunded_by_id = ?,
+          updated_at = datetime('now')
+        WHERE id = ?
+      `, [
+        newPaidAmount,
+        newBalance,
+        'refunded',
+        refund_amount,
+        reason,
+        user.id,
+        id
+      ]);
+
+      // Record refund transaction
+      await runQuery(`
+        INSERT INTO refund_transactions (
+          billing_id, amount, refund_method, reference_number,
+          reason, notes, processed_by_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+      `, [
+        id,
+        refund_amount,
+        refund_method,
+        reference_number,
+        reason,
+        notes,
+        user.id
+      ]);
+
+      // Update appointment status to refunded
+      if (bill.appointment_id) {
+        await runQuery(
+          'UPDATE appointments SET status = ? WHERE id = ?',
+          ['refunded', bill.appointment_id]
+        );
+      }
+
+      await commitTransaction();
+      transactionStarted = false;
+
+      const updatedBill = await getOne(`
+        SELECT b.*, p.full_name, p.patient_id
+        FROM billing b
+        JOIN patients p ON b.patient_id = p.id
+        WHERE b.id = ?
+      `, [id]);
+
+      res.json({
+        success: true,
+        message: 'Refund processed successfully',
+        bill: updatedBill
+      });
+
+    } catch (error) {
+      if (transactionStarted) {
+        await rollbackTransaction();
+      }
+      console.error('Process refund error:', error);
+      res.status(500).json({
+        success: false,
+        error: 'Server error processing refund'
+      });
+    }
+  },
+
+  // Get insurance claims
+  getInsuranceClaims: async (req, res) => {
+    try {
+      const {
+        page = 1,
+        limit = 10,
+        status,
+        date_from,
+        date_to
+      } = req.query;
+
+      const offset = (page - 1) * limit;
+
+      let query = `
+        SELECT ic.*, b.bill_number, p.full_name as patient_name,
+               p.patient_id as patient_record_id, b.total_amount
+        FROM insurance_claims ic
+        JOIN billing b ON ic.billing_id = b.id
+        JOIN patients p ON b.patient_id = p.id
+        WHERE 1=1
+      `;
+
+      let countQuery = `
+        SELECT COUNT(*) as total FROM insurance_claims ic WHERE 1=1
+      `;
+
+      const params = [];
+      const countParams = [];
+
+      if (status) {
+        query += ' AND ic.status = ?';
+        countQuery += ' AND ic.status = ?';
+        params.push(status);
+        countParams.push(status);
+      }
+
+      if (date_from) {
+        query += ' AND DATE(ic.created_at) >= ?';
+        countQuery += ' AND DATE(ic.created_at) >= ?';
+        params.push(date_from);
+        countParams.push(date_from);
+      }
+
+      if (date_to) {
+        query += ' AND DATE(ic.created_at) <= ?';
+        countQuery += ' AND DATE(ic.created_at) <= ?';
+        params.push(date_to);
+        countParams.push(date_to);
+      }
+
+      query += ' ORDER BY ic.created_at DESC LIMIT ? OFFSET ?';
+      params.push(parseInt(limit), offset);
+
+      const [claims, countResult] = await Promise.all([
+        getQuery(query, params),
+        getQuery(countQuery, countParams)
       ]);
 
       res.json({
-        pending: {
-          count: pendingResult[0].count,
-          amount: pendingResult[0].amount
-        },
-        paid: {
-          count: paidResult[0].count,
-          amount: paidResult[0].amount
-        },
-        overdue: {
-          count: overdueResult[0].count,
-          amount: overdueResult[0].amount
-        },
-        total_revenue: totalRevenueResult[0].amount
+        success: true,
+        claims,
+        pagination: {
+          page: parseInt(page),
+          limit: parseInt(limit),
+          total: countResult[0].total,
+          pages: Math.ceil(countResult[0].total / limit)
+        }
+      });
+
+    } catch (error) {
+      console.error('Get insurance claims error:', error);
+      res.status(500).json({
+        success: false,
+        error: 'Server error fetching insurance claims'
+      });
+    }
+  },
+
+  // Update insurance claim status
+  updateInsuranceClaim: async (req, res) => {
+    try {
+      const { id } = req.params;
+      const { status, approved_amount, notes } = req.body;
+
+      const validStatuses = ['pending', 'submitted', 'approved', 'rejected', 'paid', 'claimed'];
+      if (!validStatuses.includes(status)) {
+        return res.status(400).json({
+          success: false,
+          error: `Invalid status. Must be one of: ${validStatuses.join(', ')}`
+        });
+      }
+
+      const result = await runQuery(`
+        UPDATE insurance_claims SET
+          status = ?,
+          approved_amount = COALESCE(?, approved_amount),
+          notes = ?,
+          updated_at = datetime('now')
+        WHERE id = ?
+      `, [status, approved_amount, notes, id]);
+
+      if (result.changes === 0) {
+        return res.status(404).json({
+          success: false,
+          error: 'Insurance claim not found'
+        });
+      }
+
+      // If claim status is updated to claimed, update billing insurance status
+      if (status === 'claimed') {
+        await runQuery(`
+          UPDATE billing SET
+            insurance_claim_status = 'claimed',
+            updated_at = datetime('now')
+          WHERE id = (SELECT billing_id FROM insurance_claims WHERE id = ?)
+        `, [id]);
+      }
+
+      const claim = await getOne(`
+        SELECT ic.*, b.bill_number, p.full_name as patient_name
+        FROM insurance_claims ic
+        JOIN billing b ON ic.billing_id = b.id
+        JOIN patients p ON b.patient_id = p.id
+        WHERE ic.id = ?
+      `, [id]);
+
+      res.json({
+        success: true,
+        message: 'Insurance claim updated successfully',
+        claim
+      });
+
+    } catch (error) {
+      console.error('Update insurance claim error:', error);
+      res.status(500).json({
+        success: false,
+        error: 'Server error updating insurance claim'
+      });
+    }
+  },
+
+  // Get billing statistics
+  getBillingStats: async (req, res) => {
+    try {
+      const [
+        pendingResult,
+        paidResult,
+        overdueResult,
+        refundedResult,
+        totalRevenueResult,
+        todayRevenueResult
+      ] = await Promise.all([
+        getQuery(`
+          SELECT COUNT(*) as count, COALESCE(SUM(final_amount), 0) as amount 
+          FROM billing WHERE payment_status = 'pending'
+        `),
+        getQuery(`
+          SELECT COUNT(*) as count, COALESCE(SUM(final_amount), 0) as amount 
+          FROM billing WHERE payment_status = 'paid'
+        `),
+        getQuery(`
+          SELECT COUNT(*) as count, COALESCE(SUM(final_amount), 0) as amount 
+          FROM billing WHERE payment_status = 'overdue'
+        `),
+        getQuery(`
+          SELECT COUNT(*) as count, COALESCE(SUM(refund_amount), 0) as amount 
+          FROM billing WHERE payment_status = 'refunded'
+        `),
+        getQuery(`
+          SELECT COALESCE(SUM(paid_amount), 0) as amount 
+          FROM billing WHERE payment_status IN ('paid', 'partial')
+        `),
+        getQuery(`
+          SELECT COALESCE(SUM(paid_amount), 0) as amount 
+          FROM billing 
+          WHERE payment_status IN ('paid', 'partial') 
+          AND DATE(payment_date) = DATE('now')
+        `)
+      ]);
+
+      res.json({
+        success: true,
+        stats: {
+          pending: {
+            count: pendingResult[0].count,
+            amount: pendingResult[0].amount
+          },
+          paid: {
+            count: paidResult[0].count,
+            amount: paidResult[0].amount
+          },
+          overdue: {
+            count: overdueResult[0].count,
+            amount: overdueResult[0].amount
+          },
+          refunded: {
+            count: refundedResult[0].count,
+            amount: refundedResult[0].amount
+          },
+          total_revenue: totalRevenueResult[0].amount,
+          today_revenue: todayRevenueResult[0].amount
+        }
       });
     } catch (error) {
       console.error('Get billing stats error:', error);
-      res.status(500).json({ 
-        error: 'Server error fetching billing stats',
-        details: error.message 
+      res.status(500).json({
+        success: false,
+        error: 'Server error fetching billing stats'
       });
     }
   }

@@ -72,7 +72,7 @@ class PatientDataSource extends DataGridSource {
           : Colors.transparent,
       cells: row.getCells().map<Widget>((dataGridCell) {
         return Container(
-          alignment: Alignment.centerLeft,
+          alignment:AlignmentDirectional.center,// Alignment.center,
           padding: const EdgeInsets.symmetric(horizontal: 8),
           child: _buildCellContent(dataGridCell, patient, rowIndex),
         );
@@ -115,6 +115,7 @@ class PatientDataSource extends DataGridSource {
           child: Text(
             dataGridCell.value.toString(),
             style: AppTextStyles.body.copyWith(fontSize: 14),
+            maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),
         );
@@ -140,8 +141,6 @@ class PatientDataSource extends DataGridSource {
         return 'male'.tr();
       case 'female':
         return 'female'.tr();
-      case 'other':
-        return 'other'.tr();
       default:
         return gender;
     }
@@ -179,8 +178,6 @@ class PatientDataSource extends DataGridSource {
         return AppColors.info;
       case 'female':
         return AppColors.secondary;
-      case 'other':
-        return AppColors.warning;
       default:
         return AppColors.grey400;
     }

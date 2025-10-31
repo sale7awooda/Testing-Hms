@@ -138,7 +138,7 @@ final operationProvider = StateNotifierProvider<OperationProvider, OperationStat
 final operationStatsProvider = FutureProvider<OperationStats>((ref) async {
   final result = await ref.read(operationProvider.notifier).loadOperationStats();
   if (result.isSuccess) {
-    return result.data!;
+    return result.data;
   } else {
     throw Exception(result.error);
   }

@@ -132,7 +132,7 @@ class Permissions {
           'appointments': {'view': true, 'create': true, 'edit': true, 'delete': true},
           'rooms': {'view': true, 'create': false, 'edit': false, 'delete': false},
           'operations': {'view': true, 'create': false, 'edit': false, 'delete': false},
-          'laboratory': {'view': false, 'create': false, 'edit': false, 'delete': false}, // Fixed to false
+          'laboratory': {'view': true, 'create': true, 'edit': true, 'delete': false}, // Fixed to false
           'billing': {'view': false, 'create': false, 'edit': false, 'delete': false},
           'hr': {'view': false, 'create': false, 'edit': false, 'delete': false},
           'reports': {'view': true, 'create': false, 'edit': false, 'delete': false},

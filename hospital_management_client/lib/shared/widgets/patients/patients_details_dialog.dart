@@ -135,12 +135,12 @@ class PatientDetailsDialog extends StatelessWidget {
                           patient.gender.tr(),
                           Icons.female_outlined,
                         ),
-                        if (patient.bloodType != null)
-                          _buildInfoCard(
-                            'blood_type'.tr(),
-                            patient.bloodType!,
-                            Icons.bloodtype_outlined,
-                          ),
+                        // if (patient.bloodType != null)
+                        //   _buildInfoCard(
+                        //     'blood_type'.tr(),
+                        //     patient.bloodType!,
+                        //     Icons.bloodtype_outlined,
+                        //   ),
                       ],
                     ),
                     const SizedBox(height: 10),
@@ -293,7 +293,7 @@ class PatientDetailsDialog extends StatelessWidget {
                           if (onAssignNurse != null)
                             _buildActionChip(
                               icon: Icons.medical_information_rounded,
-                              label: 'assign_nurse'.tr(),
+                              label: 'nurse_service'.tr(),
                               onPressed: onAssignNurse,
                               color: AppColors.secondary,
                             ),

@@ -1,3 +1,4 @@
+
 import 'package:flutter/material.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:hospital_management_client/core/providers/router_provider.dart';
@@ -38,19 +39,21 @@ class PatientsDataGrid extends StatelessWidget {
       ),
       child: SfDataGrid(
         source: patientDataSource,
-        columns: _buildGridColumns(isMobile),
+        columns: _buildGridColumns(isMobile,context),
         selectionMode: SelectionMode.single,
         gridLinesVisibility: GridLinesVisibility.both,
         headerGridLinesVisibility: GridLinesVisibility.both,
         headerRowHeight: 60,
         rowHeight: 50,
-        columnWidthMode: isMobile ? ColumnWidthMode.auto : ColumnWidthMode.fill,
-        allowSorting: true,
+        columnWidthMode:
+            isMobile ? ColumnWidthMode.auto : ColumnWidthMode.fill,
+        allowSorting: false,
         allowFiltering: false,
         allowEditing: false,
         allowColumnsDragging: false,
-        allowColumnsResizing: true,
-        loadMoreViewBuilder: (BuildContext context, LoadMoreRows loadMoreRows) {
+        allowColumnsResizing: false,
+        loadMoreViewBuilder:
+            (BuildContext context, LoadMoreRows loadMoreRows) {
           return FutureBuilder<void>(
             future: loadMoreRows(),
             builder: (context, snapshot) {
@@ -112,13 +115,14 @@ class PatientsDataGrid extends StatelessWidget {
     );
   }
 
-  List<GridColumn> _buildGridColumns(bool isMobile) {
+  List<GridColumn> _buildGridColumns(bool isMobile,BuildContext context) {
     return [
       GridColumn(
         allowEditing: false,
         allowFiltering: false,
         columnName: 'patient_id',
         // width: 110,
+        minimumWidth: 100,
         columnWidthMode: ColumnWidthMode.fitByCellValue,
         label: _buildGridHeader('patient_id'.tr()),
       ),
@@ -128,6 +132,7 @@ class PatientsDataGrid extends StatelessWidget {
         allowSorting: false,
         columnName: 'full_name',
         columnWidthMode: ColumnWidthMode.fitByCellValue,
+        minimumWidth: MediaQuery.sizeOf(context).width*0.15,
         label: _buildGridHeader('full_name'.tr()),
       ),
       GridColumn(
@@ -135,8 +140,8 @@ class PatientsDataGrid extends StatelessWidget {
         allowFiltering: false,
         allowSorting: false,
         columnName: 'phone',
-        // width: 100,
-        columnWidthMode: ColumnWidthMode.fitByCellValue,
+        width: MediaQuery.sizeOf(context).width*0.10,
+        // columnWidthMode: ColumnWidthMode.fitByCellValue,
         label: _buildGridHeader('phone'.tr()),
       ),
       GridColumn(
@@ -144,8 +149,8 @@ class PatientsDataGrid extends StatelessWidget {
         allowFiltering: false,
         allowSorting: false,
         columnName: 'gender',
-        // width: 65,
-        columnWidthMode: ColumnWidthMode.fitByCellValue,
+        width: 75,
+        // columnWidthMode: ColumnWidthMode.fitByCellValue,
         label: _buildGridHeader('gender'.tr()),
       ),
       GridColumn(
@@ -153,8 +158,8 @@ class PatientsDataGrid extends StatelessWidget {
         allowFiltering: false,
         allowSorting: false,
         columnName: 'type',
-        // width: 90,
-        columnWidthMode: ColumnWidthMode.fitByCellValue,
+        width: 95,
+        // columnWidthMode: ColumnWidthMode.fitByCellValue,
         label: _buildGridHeader('type'.tr()),
       ),
       GridColumn(
@@ -188,7 +193,7 @@ class PatientsDataGrid extends StatelessWidget {
   Widget _buildGridHeader(String text) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
-      alignment: Alignment.centerLeft,
+      alignment: AlignmentDirectional.center,
       child: Text(
         text,
         style: AppTextStyles.bodySmall.copyWith(
@@ -196,6 +201,7 @@ class PatientsDataGrid extends StatelessWidget {
           color: AppColors.black,
         ),
         overflow: TextOverflow.ellipsis,
+        textAlign: TextAlign.start, // This will automatically handle RTL/LTR
       ),
     );
   }

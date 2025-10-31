@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const admissionController = require('../controllers/admissionController');
-const { authMiddleware } = require('../middleware/auth');
+const { authenticate } = require('../middleware/auth');
 const { checkPermission } = require('../middleware/permissions');
 
 // Request logging middleware
@@ -20,37 +20,37 @@ const requestLogger = (req, res, next) => {
 
 router.use(requestLogger);
 
-// Route definitions
+// Route definitions - UPDATED MODULE NAME TO 'rooms' (since admissions are room-related)
 const routes = [
   {
     path: '/stats',
     method: 'get',
     controller: admissionController.getAdmissionStats,
-    permissions: ['admissions', 'view']
+    permissions: ['rooms', 'view']
   },
   {
     path: '/',
     method: 'post',
     controller: admissionController.createAdmission,
-    permissions: ['admissions', 'create']
+    permissions: ['rooms', 'create']
   },
   {
     path: '/',
     method: 'get',
     controller: admissionController.getAdmissions,
-    permissions: ['admissions', 'view']
+    permissions: ['rooms', 'view']
   },
   {
     path: '/:id/discharge',
     method: 'put',
     controller: admissionController.dischargePatient,
-    permissions: ['admissions', 'edit']
+    permissions: ['rooms', 'edit']
   }
 ];
 
 // Register routes
 routes.forEach(route => {
-  const middlewares = [authMiddleware];
+  const middlewares = [authenticate];
   
   if (route.permissions) {
     middlewares.push(checkPermission(...route.permissions));

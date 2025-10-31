@@ -6,10 +6,10 @@ class Patient {
   final String address;
   final int age;
   final String gender;
-  final String? bloodType;
   final String type;
   final String? symptoms;
   final String? medicalHistory;
+  final bool hasInsurance;
   final String? insuranceDetails;
   final String? emergencyContacts;
   final DateTime createdAt;
@@ -23,10 +23,10 @@ class Patient {
     required this.address,
     required this.age,
     required this.gender,
-    this.bloodType,
     required this.type,
     this.symptoms,
     this.medicalHistory,
+    required this.hasInsurance,
     this.insuranceDetails,
     this.emergencyContacts,
     required this.createdAt,
@@ -42,10 +42,10 @@ class Patient {
       address: json['address'],
       age: json['age'],
       gender: json['gender'],
-      bloodType: json['blood_type'],
       type: json['type'],
       symptoms: json['symptoms'],
       medicalHistory: json['medical_history'],
+      hasInsurance: json['has_insurance'] == 1,
       insuranceDetails: json['insurance_details'],
       emergencyContacts: json['emergency_contacts'],
       createdAt: DateTime.parse(json['created_at']),
@@ -60,10 +60,10 @@ class Patient {
       'address': address,
       'age': age,
       'gender': gender,
-      'blood_type': bloodType,
       'type': type,
       'symptoms': symptoms,
       'medical_history': medicalHistory,
+      'has_insurance': hasInsurance,
       'insurance_details': insuranceDetails,
       'emergency_contacts': emergencyContacts,
     };

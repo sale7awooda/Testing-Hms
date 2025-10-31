@@ -1,114 +1,55 @@
-// controllers/medicalStaffController.js - NEW UNIFIED CONTROLLER
 const { runQuery, getQuery, getOne } = require('../config/database');
 
 const medicalStaffController = {
-  // Get all medical staff with filtering
-  getAllMedicalStaff: async (req, res) => {
+  // Get all medical staff with filters
+  getMedicalStaff: async (req, res) => {
     try {
       const { staff_type, department, is_available, specialization } = req.query;
       
       let query = `
         SELECT 
-          ms.*,
-          u.full_name,
-          u.email,
-          u.phone,
-          u.role,
-          dep.name as department_name
+          ms.*
         FROM medical_staff ms
-        JOIN users u ON ms.user_id = u.id
-        LEFT JOIN departments dep ON u.department_id = dep.id
-        WHERE u.is_active = 1
+        WHERE 1=1
       `;
-      
+
       const params = [];
-      
+
       if (staff_type) {
         query += ' AND ms.staff_type = ?';
         params.push(staff_type);
       }
-      
+
       if (department) {
         query += ' AND ms.department = ?';
         params.push(department);
       }
-      
+
       if (is_available !== undefined) {
         query += ' AND ms.is_available = ?';
         params.push(is_available === 'true' ? 1 : 0);
       }
-      
-      if (specialization) {
-        query += ' AND ms.specialization LIKE ?';
-        params.push(`%${specialization}%`);
-      }
-      
-      query += ' ORDER BY u.full_name';
-      
-      const medicalStaff = await getQuery(query, params);
-      
-      res.json({
-        medical_staff: medicalStaff
-      });
-    } catch (error) {
-      console.error('Get medical staff error:', error);
-      res.status(500).json({ 
-        error: 'Server error fetching medical staff',
-        details: error.message 
-      });
-    }
-  },
 
-  // Get available medical staff for appointments
-  getAvailableMedicalStaff: async (req, res) => {
-    try {
-      const { staff_type, date, time } = req.query;
-      
-      if (!staff_type) {
-        return res.status(400).json({ error: 'Staff type is required' });
+      if (specialization) {
+        query += ' AND ms.specialization = ?';
+        params.push(specialization);
       }
-      
-      let query = `
-        SELECT 
-          ms.*,
-          u.full_name,
-          u.email,
-          u.phone,
-          dep.name as department_name
-        FROM medical_staff ms
-        JOIN users u ON ms.user_id = u.id
-        LEFT JOIN departments dep ON u.department_id = dep.id
-        WHERE ms.staff_type = ? 
-        AND ms.is_available = 1
-        AND u.is_active = 1
-      `;
-      
-      const params = [staff_type];
-      
-      // If date is provided, check availability
-      if (date) {
-        query += ` AND ms.id NOT IN (
-          SELECT medical_staff_id FROM appointments 
-          WHERE DATE(appointment_date) = DATE(?) 
-          AND status IN ('pending_payment', 'confirmed', 'completed')
-          GROUP BY medical_staff_id
-          HAVING COUNT(*) >= ms.max_daily_appointments
-        )`;
-        params.push(date);
-      }
-      
-      query += ' ORDER BY u.full_name';
-      
-      const availableStaff = await getQuery(query, params);
-      
+
+      query += ' ORDER BY ms.full_name';
+
+      const staff = await getQuery(query, params);
+
       res.json({
-        available_staff: availableStaff
+        success: true,
+        medical_staff: staff
       });
+
     } catch (error) {
-      console.error('Get available medical staff error:', error);
-      res.status(500).json({ 
-        error: 'Server error fetching available medical staff',
-        details: error.message 
+      console.error('❌ Get medical staff error:', error);
+      res.status(500).json({
+        success: false,
+        error: 'Server error fetching medical staff',
+        details: process.env.NODE_ENV === 'development' ? error.message : undefined
       });
     }
   },
@@ -117,42 +58,36 @@ const medicalStaffController = {
   getMedicalStaffById: async (req, res) => {
     try {
       const { id } = req.params;
-      
-      const medicalStaff = await getOne(`
-        SELECT 
-          ms.*,
-          u.full_name,
-          u.email,
-          u.phone,
-          u.role,
-          dep.name as department_name
-        FROM medical_staff ms
-        JOIN users u ON ms.user_id = u.id
-        LEFT JOIN departments dep ON u.department_id = dep.id
-        WHERE ms.id = ? AND u.is_active = 1
-      `, [id]);
-      
-      if (!medicalStaff) {
-        return res.status(404).json({ error: 'Medical staff not found' });
+
+      const staff = await getOne('SELECT * FROM medical_staff WHERE id = ?', [id]);
+
+      if (!staff) {
+        return res.status(404).json({
+          success: false,
+          error: 'Medical staff not found'
+        });
       }
-      
+
       res.json({
-        medical_staff: medicalStaff
+        success: true,
+        staff
       });
+
     } catch (error) {
-      console.error('Get medical staff by ID error:', error);
-      res.status(500).json({ 
+      console.error('❌ Get medical staff by ID error:', error);
+      res.status(500).json({
+        success: false,
         error: 'Server error fetching medical staff',
-        details: error.message 
+        details: process.env.NODE_ENV === 'development' ? error.message : undefined
       });
     }
   },
 
-  // Create new medical staff
+  // Create medical staff
   createMedicalStaff: async (req, res) => {
     try {
       const {
-        user_id,
+        full_name,
         staff_type,
         license_number,
         employee_id,
@@ -161,100 +96,77 @@ const medicalStaffController = {
         qualifications,
         years_of_experience,
         consultation_fee,
-        is_available,
+        is_available = true,
         available_days,
         available_time_start,
         available_time_end,
         max_daily_appointments,
-        shift
+        shift,
+        phone,
+        email,
+        address
       } = req.body;
-      
-      // Validate required fields based on staff type
-      const errors = [];
-      
-      if (!user_id) errors.push('User ID is required');
-      if (!staff_type) errors.push('Staff type is required');
-      
-      if (staff_type === 'doctor' && !license_number) {
-        errors.push('License number is required for doctors');
+
+      // Validate required fields
+      if (!full_name || !staff_type || !employee_id) {
+        return res.status(400).json({
+          success: false,
+          error: 'Full name, staff type, and employee ID are required'
+        });
       }
-      
-      if (staff_type === 'nurse' && !license_number) {
-        errors.push('License number is required for nurses');
+
+      // Check if employee ID already exists
+      const existingStaff = await getOne('SELECT id FROM medical_staff WHERE employee_id = ?', [employee_id]);
+      if (existingStaff) {
+        return res.status(400).json({
+          success: false,
+          error: 'Employee ID already exists'
+        });
       }
-      
-      if ((staff_type === 'technician' || staff_type === 'medical_assistant') && !employee_id) {
-        errors.push('Employee ID is required for technicians and medical assistants');
-      }
-      
-      if (errors.length > 0) {
-        return res.status(400).json({ error: 'Validation failed', details: errors });
-      }
-      
-      // Check if user exists and is active
-      const user = await getOne('SELECT id FROM users WHERE id = ? AND is_active = 1', [user_id]);
-      if (!user) {
-        return res.status(404).json({ error: 'User not found or inactive' });
-      }
-      
-      // Check for duplicate license/employee numbers
-      if (license_number) {
-        const existing = await getOne('SELECT id FROM medical_staff WHERE license_number = ?', [license_number]);
-        if (existing) {
-          return res.status(400).json({ error: 'License number already exists' });
-        }
-      }
-      
-      if (employee_id) {
-        const existing = await getOne('SELECT id FROM medical_staff WHERE employee_id = ?', [employee_id]);
-        if (existing) {
-          return res.status(400).json({ error: 'Employee ID already exists' });
-        }
-      }
-      
+
       const result = await runQuery(
         `INSERT INTO medical_staff (
-          user_id, staff_type, license_number, employee_id, specialization, 
+          full_name, staff_type, license_number, employee_id, specialization,
           department, qualifications, years_of_experience, consultation_fee,
           is_available, available_days, available_time_start, available_time_end,
-          max_daily_appointments, shift
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          max_daily_appointments, shift, phone, email, address
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
-          user_id, staff_type, license_number, employee_id, specialization,
-          department, qualifications, years_of_experience || 0, consultation_fee || 0,
-          is_available !== undefined ? (is_available ? 1 : 0) : 1,
+          full_name, 
+          staff_type, 
+          license_number, 
+          employee_id, 
+          specialization,
+          department, 
+          qualifications, 
+          years_of_experience || 0, 
+          consultation_fee || 0,
+          is_available ? 1 : 0, 
           available_days ? JSON.stringify(available_days) : '["monday","tuesday","wednesday","thursday","friday"]',
           available_time_start || '09:00',
           available_time_end || '17:00',
           max_daily_appointments || 8,
-          shift || 'morning'
+          shift || 'morning',
+          phone,
+          email,
+          address
         ]
       );
-      
-      const newStaff = await getOne(`
-        SELECT 
-          ms.*,
-          u.full_name,
-          u.email,
-          u.phone,
-          u.role,
-          dep.name as department_name
-        FROM medical_staff ms
-        JOIN users u ON ms.user_id = u.id
-        LEFT JOIN departments dep ON u.department_id = dep.id
-        WHERE ms.id = ?
-      `, [result.lastID]);
-      
+
+      const newStaff = await getOne('SELECT * FROM medical_staff WHERE id = ?', [result.lastID]);
+
       res.status(201).json({
+        success: true,
         message: 'Medical staff created successfully',
-        medical_staff: newStaff
+        staff: newStaff
       });
-      
+
     } catch (error) {
-      console.error('Create medical staff error:', error);
-      res.status(500).json({ 
+      console.error('❌ Create medical staff error:', error);
+      res.status(500).json({
+        success: false,
         error: 'Server error creating medical staff',
-        details: error.message 
+        details: process.env.NODE_ENV === 'development' ? error.message : undefined
       });
     }
   },
@@ -264,23 +176,27 @@ const medicalStaffController = {
     try {
       const { id } = req.params;
       const updateData = req.body;
-      
-      // Check if medical staff exists
+
+      // Check if staff exists
       const existingStaff = await getOne('SELECT id FROM medical_staff WHERE id = ?', [id]);
       if (!existingStaff) {
-        return res.status(404).json({ error: 'Medical staff not found' });
+        return res.status(404).json({ 
+          success: false,
+          error: 'Medical staff not found' 
+        });
       }
-      
+
       // Build dynamic update query
       const updateFields = [];
       const updateParams = [];
-      
+
       const allowedFields = [
-        'specialization', 'department', 'qualifications', 'years_of_experience',
-        'consultation_fee', 'is_available', 'available_days', 'available_time_start',
-        'available_time_end', 'max_daily_appointments', 'shift'
+        'full_name', 'staff_type', 'license_number', 'employee_id', 'specialization',
+        'department', 'qualifications', 'years_of_experience', 'consultation_fee',
+        'is_available', 'available_days', 'available_time_start', 'available_time_end',
+        'max_daily_appointments', 'shift', 'phone', 'email', 'address'
       ];
-      
+
       allowedFields.forEach(field => {
         if (updateData[field] !== undefined) {
           updateFields.push(`${field} = ?`);
@@ -293,91 +209,199 @@ const medicalStaffController = {
           }
         }
       });
-      
+
       if (updateFields.length === 0) {
-        return res.status(400).json({ error: 'No valid fields to update' });
+        return res.status(400).json({ 
+          success: false,
+          error: 'No valid fields to update' 
+        });
       }
-      
+
       updateFields.push('updated_at = datetime("now")');
       updateParams.push(id);
-      
+
       const updateQuery = `UPDATE medical_staff SET ${updateFields.join(', ')} WHERE id = ?`;
-      
+
       const result = await runQuery(updateQuery, updateParams);
-      
+
       if (result.changes === 0) {
-        return res.status(404).json({ error: 'Medical staff not found or no changes made' });
+        return res.status(404).json({ 
+          success: false,
+          error: 'Medical staff not found or no changes made' 
+        });
       }
-      
-      const updatedStaff = await getOne(`
+
+      const updatedStaff = await getOne('SELECT * FROM medical_staff WHERE id = ?', [id]);
+
+      res.json({
+        success: true,
+        message: 'Medical staff updated successfully',
+        staff: updatedStaff
+      });
+
+    } catch (error) {
+      console.error('❌ Update medical staff error:', error);
+      res.status(500).json({
+        success: false,
+        error: 'Server error updating medical staff',
+        details: process.env.NODE_ENV === 'development' ? error.message : undefined
+      });
+    }
+  },
+
+  // Delete medical staff
+  deleteMedicalStaff: async (req, res) => {
+    try {
+      const { id } = req.params;
+
+      // Check if staff exists
+      const existingStaff = await getOne('SELECT id FROM medical_staff WHERE id = ?', [id]);
+      if (!existingStaff) {
+        return res.status(404).json({ 
+          success: false,
+          error: 'Medical staff not found' 
+        });
+      }
+
+      // Check if staff has appointments
+      const existingAppointments = await getOne(
+        'SELECT id FROM appointments WHERE medical_staff_id = ? AND status IN ("pending", "scheduled")',
+        [id]
+      );
+
+      if (existingAppointments) {
+        return res.status(400).json({
+          success: false,
+          error: 'Cannot delete medical staff with pending or scheduled appointments'
+        });
+      }
+
+      const result = await runQuery('DELETE FROM medical_staff WHERE id = ?', [id]);
+
+      if (result.changes === 0) {
+        return res.status(404).json({ 
+          success: false,
+          error: 'Medical staff not found' 
+        });
+      }
+
+      res.json({
+        success: true,
+        message: 'Medical staff deleted successfully'
+      });
+
+    } catch (error) {
+      console.error('❌ Delete medical staff error:', error);
+      res.status(500).json({
+        success: false,
+        error: 'Server error deleting medical staff',
+        details: process.env.NODE_ENV === 'development' ? error.message : undefined
+      });
+    }
+  },
+  // Add this method to medicalStaffController
+getNursesWithServices: async (req, res) => {
+  try {
+    const { is_available } = req.query;
+    
+    let query = `
+      SELECT 
+        ms.*,
+        (SELECT GROUP_CONCAT(service_name) 
+         FROM nurse_services ns 
+         WHERE ns.is_active = 1) as available_services
+      FROM medical_staff ms
+      WHERE ms.staff_type = 'nurse'
+    `;
+
+    const params = [];
+
+    if (is_available !== undefined) {
+      query += ' AND ms.is_available = ?';
+      params.push(is_available === 'true' ? 1 : 0);
+    }
+
+    query += ' ORDER BY ms.full_name';
+
+    const nurses = await getQuery(query, params);
+
+    // Parse available services
+    const nursesWithServices = nurses.map(nurse => ({
+      ...nurse,
+      available_services: nurse.available_services ? nurse.available_services.split(',') : []
+    }));
+
+    res.json({
+      success: true,
+      nurses: nursesWithServices
+    });
+
+  } catch (error) {
+    console.error('❌ Get nurses with services error:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Server error fetching nurses with services'
+    });
+  }
+},
+
+  // Get available medical staff for appointments
+  getAvailableMedicalStaff: async (req, res) => {
+    try {
+      const { date, staff_type, department } = req.query;
+
+      let query = `
         SELECT 
           ms.*,
-          u.full_name,
-          u.email,
-          u.phone,
-          u.role,
-          dep.name as department_name
+          (SELECT COUNT(*) FROM appointments a 
+           WHERE a.medical_staff_id = ms.id 
+           AND DATE(a.appointment_date) = DATE(?)
+           AND a.status = 'scheduled'
+          ) as current_appointments
         FROM medical_staff ms
-        JOIN users u ON ms.user_id = u.id
-        LEFT JOIN departments dep ON u.department_id = dep.id
-        WHERE ms.id = ?
-      `, [id]);
-      
-      res.json({
-        message: 'Medical staff updated successfully',
-        medical_staff: updatedStaff
-      });
-      
-    } catch (error) {
-      console.error('Update medical staff error:', error);
-      res.status(500).json({ 
-        error: 'Server error updating medical staff',
-        details: error.message 
-      });
-    }
-  },
+        WHERE ms.is_available = 1
+      `;
 
-  // Get staff types
-  getStaffTypes: async (req, res) => {
-    try {
-      const staffTypes = await getQuery(`
-        SELECT DISTINCT staff_type, COUNT(*) as count 
-        FROM medical_staff 
-        GROUP BY staff_type 
-        ORDER BY staff_type
-      `);
-      
-      res.json({
-        staff_types: staffTypes
-      });
-    } catch (error) {
-      console.error('Get staff types error:', error);
-      res.status(500).json({ 
-        error: 'Server error fetching staff types',
-        details: error.message 
-      });
-    }
-  },
+      const params = [date || new Date().toISOString().split('T')[0]];
 
-  // Get staff statistics
-  getStaffStats: async (req, res) => {
-    try {
-      const [typeStats, availabilityStats, departmentStats] = await Promise.all([
-        getQuery('SELECT staff_type, COUNT(*) as count FROM medical_staff GROUP BY staff_type'),
-        getQuery('SELECT is_available, COUNT(*) as count FROM medical_staff GROUP BY is_available'),
-        getQuery('SELECT department, COUNT(*) as count FROM medical_staff WHERE department IS NOT NULL GROUP BY department')
-      ]);
-      
-      res.json({
-        by_type: typeStats,
-        by_availability: availabilityStats,
-        by_department: departmentStats
+      if (staff_type) {
+        query += ' AND ms.staff_type = ?';
+        params.push(staff_type);
+      }
+
+      if (department) {
+        query += ' AND ms.department = ?';
+        params.push(department);
+      }
+
+      query += ' ORDER BY ms.full_name';
+
+      const staff = await getQuery(query, params);
+
+      // Calculate available slots
+      const staffWithAvailability = staff.map(staffMember => {
+        const availableSlots = staffMember.max_daily_appointments - (staffMember.current_appointments || 0);
+        const availabilityScore = Math.round((availableSlots / staffMember.max_daily_appointments) * 100);
+        
+        return {
+          ...staffMember,
+          available_slots: availableSlots,
+          availability_score: availabilityScore,
+          has_available_slots: availableSlots > 0
+        };
       });
+
+      res.json({
+        success: true,
+        medical_staff: staffWithAvailability
+      });
+
     } catch (error) {
-      console.error('Get staff stats error:', error);
-      res.status(500).json({ 
-        error: 'Server error fetching staff statistics',
-        details: error.message 
+      console.error('❌ Get available medical staff error:', error);
+      res.status(500).json({
+        success: false,
+        error: 'Server error fetching available medical staff',
+        details: process.env.NODE_ENV === 'development' ? error.message : undefined
       });
     }
   }

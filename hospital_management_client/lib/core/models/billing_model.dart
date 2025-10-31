@@ -1,119 +1,429 @@
+import 'package:flutter/material.dart';
 import 'package:hospital_management_client/core/models/patients_model.dart';
 
 class Bill {
   final int id;
   final int patientId;
+  final int? appointmentId;
+  final String billNumber;
   final DateTime billDate;
   final DateTime dueDate;
-  final DateTime? paidDate;
   final double totalAmount;
+  final double discountAmount;
+  final double finalAmount;
+  final double paidAmount;
+  final double balanceAmount;
+  final String paymentStatus;
+  final DateTime? paymentDate;
+  final String paymentMethod;
+  final String? paymentReference;
+  final String? bankName;
+  final String? transactionId;
+  final DateTime? transactionDate;
+  final String? insuranceClaimNumber;
+  final String insuranceClaimStatus;
+  final double insurancePaidAmount;
+  final double refundAmount;
+  final String? refundReason;
+  final DateTime? refundDate;
   final String? notes;
-  final String status;
   final DateTime createdAt;
-  final DateTime? updatedAt;
+  final DateTime updatedAt;
   
   // Joined fields
   final String? patientName;
-  final String? patientNumber;
-  final String? phone;
-  final String? address;
-  final double? calculatedTotal;
+  final String? patientRecordId;
+  final String? appointmentType;
+  final String? appointmentStatus;
+  final String? createdByName;
   final List<BillItem>? items;
+  final List<PaymentTransaction>? transactions;
 
   Bill({
     required this.id,
     required this.patientId,
+    this.appointmentId,
+    required this.billNumber,
     required this.billDate,
     required this.dueDate,
-    this.paidDate,
     required this.totalAmount,
+    required this.discountAmount,
+    required this.finalAmount,
+    required this.paidAmount,
+    required this.balanceAmount,
+    required this.paymentStatus,
+    this.paymentDate,
+    required this.paymentMethod,
+    this.paymentReference,
+    this.bankName,
+    this.transactionId,
+    this.transactionDate,
+    this.insuranceClaimNumber,
+    required this.insuranceClaimStatus,
+    required this.insurancePaidAmount,
+    required this.refundAmount,
+    this.refundReason,
+    this.refundDate,
     this.notes,
-    required this.status,
     required this.createdAt,
-    this.updatedAt,
+    required this.updatedAt,
     this.patientName,
-    this.patientNumber,
-    this.phone,
-    this.address,
-    this.calculatedTotal,
+    this.patientRecordId,
+    this.appointmentType,
+    this.appointmentStatus,
+    this.createdByName,
     this.items,
+    this.transactions,
   });
 
   factory Bill.fromJson(Map<String, dynamic> json) {
     return Bill(
       id: json['id'],
       patientId: json['patient_id'],
+      appointmentId: json['appointment_id'],
+      billNumber: json['bill_number'],
       billDate: DateTime.parse(json['bill_date']),
       dueDate: DateTime.parse(json['due_date']),
-      paidDate: json['paid_date'] != null 
-          ? DateTime.parse(json['paid_date']) 
-          : null,
       totalAmount: (json['total_amount'] as num).toDouble(),
+      discountAmount: (json['discount_amount'] as num).toDouble(),
+      finalAmount: (json['final_amount'] as num).toDouble(),
+      paidAmount: (json['paid_amount'] as num).toDouble(),
+      balanceAmount: (json['balance_amount'] as num).toDouble(),
+      paymentStatus: json['payment_status'],
+      paymentDate: json['payment_date'] != null 
+          ? DateTime.parse(json['payment_date']) 
+          : null,
+      paymentMethod: json['payment_method'] ?? 'cash',
+      paymentReference: json['payment_reference'],
+      bankName: json['bank_name'],
+      transactionId: json['transaction_id'],
+      transactionDate: json['transaction_date'] != null 
+          ? DateTime.parse(json['transaction_date']) 
+          : null,
+      insuranceClaimNumber: json['insurance_claim_number'],
+      insuranceClaimStatus: json['insurance_claim_status'] ?? 'pending',
+      insurancePaidAmount: (json['insurance_paid_amount'] as num).toDouble(),
+      refundAmount: (json['refund_amount'] as num).toDouble(),
+      refundReason: json['refund_reason'],
+      refundDate: json['refund_date'] != null 
+          ? DateTime.parse(json['refund_date']) 
+          : null,
       notes: json['notes'],
-      status: json['status'],
       createdAt: DateTime.parse(json['created_at']),
-      updatedAt: json['updated_at'] != null 
-          ? DateTime.parse(json['updated_at']) 
-          : null,
-      patientName: json['full_name'],
-      patientNumber: json['patient_id'],
-      phone: json['phone'],
-      address: json['address'],
-      calculatedTotal: json['calculated_total'] != null 
-          ? (json['calculated_total'] as num).toDouble() 
-          : null,
+      updatedAt: DateTime.parse(json['updated_at']),
+      patientName: json['patient_name'],
+      patientRecordId: json['patient_record_id'],
+      appointmentType: json['appointment_type'],
+      appointmentStatus: json['appointment_status'],
+      createdByName: json['created_by_name'],
       items: json['items'] != null 
           ? (json['items'] as List).map((item) => BillItem.fromJson(item)).toList()
+          : null,
+      transactions: json['transactions'] != null
+          ? (json['transactions'] as List).map((tx) => PaymentTransaction.fromJson(tx)).toList()
           : null,
     );
   }
 
-  Map<String, dynamic> toJson() {
-    return {
-      'patient_id': patientId,
-      'bill_date': billDate.toIso8601String().split('T')[0],
-      'due_date': dueDate.toIso8601String().split('T')[0],
-      'total_amount': totalAmount,
-      'notes': notes,
-    };
+  // Helper methods
+  bool get isPending => paymentStatus == 'pending';
+  bool get isPaid => paymentStatus == 'paid';
+  bool get isPartial => paymentStatus == 'partial';
+  bool get isOverdue => paymentStatus == 'overdue';
+  bool get isRefunded => paymentStatus == 'refunded';
+  bool get isCancelled => paymentStatus == 'cancelled';
+
+  bool get canProcessPayment => isPending || isPartial;
+  bool get canProcessRefund => (isPaid || isPartial) && paidAmount > 0;
+  bool get canCancel => isPending;
+
+  Color get statusColor {
+    switch (paymentStatus) {
+      case 'pending':
+        return Colors.orange;
+      case 'paid':
+        return Colors.green;
+      case 'partial':
+        return Colors.blue;
+      case 'overdue':
+        return Colors.red;
+      case 'refunded':
+        return Colors.purple;
+      case 'cancelled':
+        return Colors.grey;
+      default:
+        return Colors.grey;
+    }
+  }
+
+  String get statusDisplay {
+    switch (paymentStatus) {
+      case 'pending':
+        return 'Pending';
+      case 'paid':
+        return 'Paid';
+      case 'partial':
+        return 'Partial';
+      case 'overdue':
+        return 'Overdue';
+      case 'refunded':
+        return 'Refunded';
+      case 'cancelled':
+        return 'Cancelled';
+      default:
+        return paymentStatus;
+    }
   }
 }
 
 class BillItem {
   final int id;
   final int billId;
+  final String serviceType;
+  final int? serviceId;
+  final String serviceName;
   final String description;
   final int quantity;
   final double unitPrice;
-  final double amount;
+  final double totalPrice;
 
   BillItem({
     required this.id,
     required this.billId,
+    required this.serviceType,
+    this.serviceId,
+    required this.serviceName,
     required this.description,
     required this.quantity,
     required this.unitPrice,
-    required this.amount,
+    required this.totalPrice,
   });
 
   factory BillItem.fromJson(Map<String, dynamic> json) {
     return BillItem(
       id: json['id'],
-      billId: json['bill_id'],
-      description: json['description'],
+      billId: json['billing_id'],
+      serviceType: json['service_type'],
+      serviceId: json['service_id'],
+      serviceName: json['service_name'],
+      description: json['description'] ?? '',
       quantity: json['quantity'],
       unitPrice: (json['unit_price'] as num).toDouble(),
+      totalPrice: (json['total_price'] as num).toDouble(),
+    );
+  }
+}
+
+class PaymentTransaction {
+  final int id;
+  final int billingId;
+  final double amount;
+  final String paymentMethod;
+  final String? bankName;
+  final String? transactionId;
+  final String? referenceNumber;
+  final DateTime? transactionDate;
+  final String? notes;
+  final int createdById;
+  final DateTime createdAt;
+
+  PaymentTransaction({
+    required this.id,
+    required this.billingId,
+    required this.amount,
+    required this.paymentMethod,
+    this.bankName,
+    this.transactionId,
+    this.referenceNumber,
+    this.transactionDate,
+    this.notes,
+    required this.createdById,
+    required this.createdAt,
+  });
+
+  factory PaymentTransaction.fromJson(Map<String, dynamic> json) {
+    return PaymentTransaction(
+      id: json['id'],
+      billingId: json['billing_id'],
       amount: (json['amount'] as num).toDouble(),
+      paymentMethod: json['payment_method'],
+      bankName: json['bank_name'],
+      transactionId: json['transaction_id'],
+      referenceNumber: json['reference_number'],
+      transactionDate: json['transaction_date'] != null 
+          ? DateTime.parse(json['transaction_date']) 
+          : null,
+      notes: json['notes'],
+      createdById: json['created_by_id'],
+      createdAt: DateTime.parse(json['created_at']),
+    );
+  }
+}
+
+class InsuranceClaim {
+  final int id;
+  final int billingId;
+  final String claimNumber;
+  final String insuranceCompany;
+  final String? policyNumber;
+  final double claimedAmount;
+  final double approvedAmount;
+  final String status;
+  final DateTime? submissionDate;
+  final DateTime? approvalDate;
+  final DateTime? paymentDate;
+  final String? notes;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+
+  // Joined fields
+  final String? billNumber;
+  final String? patientName;
+  final String? patientRecordId;
+  final double? totalAmount;
+
+  InsuranceClaim({
+    required this.id,
+    required this.billingId,
+    required this.claimNumber,
+    required this.insuranceCompany,
+    this.policyNumber,
+    required this.claimedAmount,
+    required this.approvedAmount,
+    required this.status,
+    this.submissionDate,
+    this.approvalDate,
+    this.paymentDate,
+    this.notes,
+    required this.createdAt,
+    required this.updatedAt,
+    this.billNumber,
+    this.patientName,
+    this.patientRecordId,
+    this.totalAmount,
+  });
+
+  factory InsuranceClaim.fromJson(Map<String, dynamic> json) {
+    return InsuranceClaim(
+      id: json['id'],
+      billingId: json['billing_id'],
+      claimNumber: json['claim_number'],
+      insuranceCompany: json['insurance_company'],
+      policyNumber: json['policy_number'],
+      claimedAmount: (json['claimed_amount'] as num).toDouble(),
+      approvedAmount: (json['approved_amount'] as num).toDouble(),
+      status: json['status'],
+      submissionDate: json['submission_date'] != null 
+          ? DateTime.parse(json['submission_date']) 
+          : null,
+      approvalDate: json['approval_date'] != null 
+          ? DateTime.parse(json['approval_date']) 
+          : null,
+      paymentDate: json['payment_date'] != null 
+          ? DateTime.parse(json['payment_date']) 
+          : null,
+      notes: json['notes'],
+      createdAt: DateTime.parse(json['created_at']),
+      updatedAt: DateTime.parse(json['updated_at']),
+      billNumber: json['bill_number'],
+      patientName: json['patient_name'],
+      patientRecordId: json['patient_record_id'],
+      totalAmount: json['total_amount'] != null 
+          ? (json['total_amount'] as num).toDouble() 
+          : null,
     );
   }
 
-  Map<String, dynamic> toJson() {
-    return {
-      'description': description,
-      'quantity': quantity,
-      'unit_price': unitPrice,
-      'amount': amount,
-    };
+  bool get isPending => status == 'pending';
+  bool get isSubmitted => status == 'submitted';
+  bool get isApproved => status == 'approved';
+  bool get isRejected => status == 'rejected';
+  bool get isPaid => status == 'paid';
+  bool get isClaimed => status == 'claimed';
+
+  Color get statusColor {
+    switch (status) {
+      case 'pending':
+        return Colors.orange;
+      case 'submitted':
+        return Colors.blue;
+      case 'approved':
+        return Colors.green;
+      case 'rejected':
+        return Colors.red;
+      case 'paid':
+        return Colors.green;
+      case 'claimed':
+        return Colors.purple;
+      default:
+        return Colors.grey;
+    }
+  }
+
+  String get statusDisplay {
+    switch (status) {
+      case 'pending':
+        return 'Pending';
+      case 'submitted':
+        return 'Submitted';
+      case 'approved':
+        return 'Approved';
+      case 'rejected':
+        return 'Rejected';
+      case 'paid':
+        return 'Paid';
+      case 'claimed':
+        return 'Claimed';
+      default:
+        return status;
+    }
+  }
+}
+
+class BillingStats {
+  final BillingCategory pending;
+  final BillingCategory paid;
+  final BillingCategory overdue;
+  final BillingCategory refunded;
+  final double totalRevenue;
+  final double todayRevenue;
+
+  BillingStats({
+    required this.pending,
+    required this.paid,
+    required this.overdue,
+    required this.refunded,
+    required this.totalRevenue,
+    required this.todayRevenue,
+  });
+
+  factory BillingStats.fromJson(Map<String, dynamic> json) {
+    final stats = json['stats'];
+    return BillingStats(
+      pending: BillingCategory.fromJson(stats['pending']),
+      paid: BillingCategory.fromJson(stats['paid']),
+      overdue: BillingCategory.fromJson(stats['overdue']),
+      refunded: BillingCategory.fromJson(stats['refunded']),
+      totalRevenue: (stats['total_revenue'] as num).toDouble(),
+      todayRevenue: (stats['today_revenue'] as num).toDouble(),
+    );
+  }
+}
+
+class BillingCategory {
+  final int count;
+  final double amount;
+
+  BillingCategory({
+    required this.count,
+    required this.amount,
+  });
+
+  factory BillingCategory.fromJson(Map<String, dynamic> json) {
+    return BillingCategory(
+      count: json['count'],
+      amount: (json['amount'] as num).toDouble(),
+    );
   }
 }
 
@@ -136,42 +446,54 @@ class BillsResponse {
   }
 }
 
-class BillingStats {
-  final BillingCategory pending;
-  final BillingCategory paid;
-  final BillingCategory overdue;
-  final double totalRevenue;
+class InsuranceClaimsResponse {
+  final List<InsuranceClaim> claims;
+  final Pagination pagination;
 
-  BillingStats({
-    required this.pending,
-    required this.paid,
-    required this.overdue,
-    required this.totalRevenue,
+  InsuranceClaimsResponse({
+    required this.claims,
+    required this.pagination,
   });
 
-  factory BillingStats.fromJson(Map<String, dynamic> json) {
-    return BillingStats(
-      pending: BillingCategory.fromJson(json['pending']),
-      paid: BillingCategory.fromJson(json['paid']),
-      overdue: BillingCategory.fromJson(json['overdue']),
-      totalRevenue: (json['total_revenue'] as num).toDouble(),
+  factory InsuranceClaimsResponse.fromJson(Map<String, dynamic> json) {
+    return InsuranceClaimsResponse(
+      claims: (json['claims'] as List)
+          .map((claim) => InsuranceClaim.fromJson(claim))
+          .toList(),
+      pagination: Pagination.fromJson(json['pagination']),
     );
   }
 }
+// Add to billing_model.dart
 
-class BillingCategory {
-  final int count;
-  final double amount;
+class ReportHistory {
+  final int id;
+  final String reportType;
+  final String reportName;
+  final DateTime generatedAt;
+  final String format;
+  final String downloadUrl;
+  final String generatedBy;
 
-  BillingCategory({
-    required this.count,
-    required this.amount,
+  ReportHistory({
+    required this.id,
+    required this.reportType,
+    required this.reportName,
+    required this.generatedAt,
+    required this.format,
+    required this.downloadUrl,
+    required this.generatedBy,
   });
 
-  factory BillingCategory.fromJson(Map<String, dynamic> json) {
-    return BillingCategory(
-      count: json['count'],
-      amount: (json['amount'] as num).toDouble(),
+  factory ReportHistory.fromJson(Map<String, dynamic> json) {
+    return ReportHistory(
+      id: json['id'],
+      reportType: json['report_type'],
+      reportName: json['report_name'],
+      generatedAt: DateTime.parse(json['generated_at']),
+      format: json['format'],
+      downloadUrl: json['download_url'],
+      generatedBy: json['generated_by'],
     );
   }
 }

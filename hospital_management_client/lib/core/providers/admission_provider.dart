@@ -139,7 +139,7 @@ final admissionProvider = StateNotifierProvider<AdmissionProvider, AdmissionStat
 final admissionStatsProvider = FutureProvider<AdmissionStats>((ref) async {
   final result = await ref.read(admissionProvider.notifier).loadAdmissionStats();
   if (result.isSuccess) {
-    return result.data!;
+    return result.data;
   } else {
     throw Exception(result.error);
   }

@@ -89,8 +89,9 @@ const createPatientInTransaction = async (db, patientData, maxRetries = 3) => {
       
       const query = `
         INSERT INTO patients (
-          patient_id, full_name, phone, address, age, gender, blood_type,
-          type, symptoms, medical_history, insurance_details, emergency_contacts
+          patient_id, full_name, phone, address, age, gender,
+          type, symptoms, medical_history, has_insurance, 
+          insurance_details, emergency_contacts
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `;
       
@@ -101,10 +102,10 @@ const createPatientInTransaction = async (db, patientData, maxRetries = 3) => {
         patientData.address,
         patientData.age,
         patientData.gender,
-        patientData.blood_type || null,
         patientData.type,
         patientData.symptoms || null,
         patientData.medical_history || null,
+        patientData.has_insurance ? 1 : 0,
         patientData.insurance_details || null,
         patientData.emergency_contacts || null
       ];
@@ -143,6 +144,7 @@ const createPatientInTransaction = async (db, patientData, maxRetries = 3) => {
     }
   }
 };
+
 // Main controller methods
 const patientController = {
   createPatient: async (req, res) => {
@@ -314,9 +316,9 @@ const patientController = {
 
       const result = await runQuery(
         `UPDATE patients SET 
-          full_name = ?, phone = ?, address = ?, age = ?, gender = ?, blood_type = ?,
-          type = ?, symptoms = ?, medical_history = ?, insurance_details = ?, 
-          emergency_contacts = ?, updated_at = datetime("now")
+          full_name = ?, phone = ?, address = ?, age = ?, gender = ?,
+          type = ?, symptoms = ?, medical_history = ?, has_insurance = ?,
+          insurance_details = ?, emergency_contacts = ?, updated_at = datetime("now")
          WHERE id = ?`,
         [
           req.body.full_name,
@@ -324,10 +326,10 @@ const patientController = {
           req.body.address,
           req.body.age,
           req.body.gender,
-          req.body.blood_type || null,
           req.body.type,
           req.body.symptoms || null,
           req.body.medical_history || null,
+          req.body.has_insurance ? 1 : 0,
           req.body.insurance_details || null,
           req.body.emergency_contacts || null,
           id

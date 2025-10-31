@@ -1,9 +1,9 @@
-// appointments_screen.dart - Updated version
+import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
-import 'package:hospital_management_client/core/models/appointment_model.dart' hide AppointmentStats;
+import 'package:hospital_management_client/core/models/appointment_model.dart';
+import 'package:hospital_management_client/core/providers/router_provider.dart';
 import 'package:hospital_management_client/shared/widgets/appointments/appointment_booking_dialog.dart';
 import 'package:syncfusion_flutter_datagrid/datagrid.dart';
 import 'package:syncfusion_flutter_core/theme.dart';
@@ -22,37 +22,27 @@ class AppointmentsScreen extends ConsumerStatefulWidget {
 class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
   // ignore: unused_field
   final TextEditingController _searchController = TextEditingController();
-
   String _selectedStatus = '';
   String _selectedDate = '';
-  int? _selectedDoctorId;
-
-  List<Map<String, dynamic>> _availableDoctors = [];
-  final List<String> _statusOptions = [
-    '',
-    'scheduled',
-    'completed',
-    'cancelled',
-    'no_show'
-  ];
+  String? _selectedStaffId;
+// Get current user role from userProvider
+  String? get _currentUserRole => ref.watch(userProvider)?.role;
+  // Permission checks
+  bool get _canUpdateToScheduled => _currentUserRole == 'accountant';
+  bool get _canCancelPending =>
+      _currentUserRole == 'accountant' || _currentUserRole == 'admin';
+  bool get _canRefund => _currentUserRole == 'accountant';
+  bool get _canEdit =>
+      _currentUserRole == 'accountant' ||
+      _currentUserRole == 'admin' ||
+      _currentUserRole == 'receptionist';
 
   @override
   void initState() {
     super.initState();
-    _loadAvailableDoctors();
     Future.microtask(() {
       ref.read(appointmentProvider.notifier).loadAppointments();
     });
-  }
-
-  Future<void> _loadAvailableDoctors() async {
-    // Mock data - replace with actual API call
-    _availableDoctors = [
-      {'id': 1, 'name': 'Dr. John Smith', 'specialization': 'Cardiology'},
-      {'id': 2, 'name': 'Dr. Sarah Johnson', 'specialization': 'Neurology'},
-      {'id': 3, 'name': 'Dr. Michael Chen', 'specialization': 'Orthopedics'},
-    ];
-    setState(() {});
   }
 
   void _refreshAppointments() {
@@ -60,7 +50,7 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
       ref.read(appointmentProvider.notifier).loadAppointments(
             status: _selectedStatus,
             date: _selectedDate,
-            doctorId: _selectedDoctorId,
+            medicalStaffId: _selectedStaffId,
           );
     });
   }
@@ -98,13 +88,15 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
           ),
         ),
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _showAppointmentForm(context, null),
-        backgroundColor: AppColors.primary,
-        foregroundColor: AppColors.white,
-        icon: const Icon(Icons.add),
-        label: Text('book_appointment'.tr()),
-      ),
+      floatingActionButton: (_canEdit)
+          ? FloatingActionButton.extended(
+              onPressed: () => _showAppointmentForm(context, null),
+              backgroundColor: AppColors.primary,
+              foregroundColor: AppColors.white,
+              icon: const Icon(Icons.add),
+              label: Text('book_appointment'.tr()),
+            )
+          : null,
     );
   }
 
@@ -138,16 +130,20 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
       children: [
         _buildStatusFilter(),
         const SizedBox(width: 12),
-        _buildDoctorFilter(),
-        const SizedBox(width: 12),
         _buildDateFilter(),
-        const SizedBox(width: 12),
-        // _buildEmergencyFilter(),
       ],
     );
   }
 
   Widget _buildStatusFilter() {
+    final statusOptions = [
+      {'value': '', 'label': 'all_statuses'},
+      {'value': 'pending', 'label': 'pending'},
+      {'value': 'scheduled', 'label': 'scheduled'},
+      {'value': 'cancelled', 'label': 'cancelled'},
+      {'value': 'refunded', 'label': 'refunded'},
+    ];
+
     return Container(
       width: 180,
       decoration: BoxDecoration(
@@ -162,59 +158,17 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Text('all_statuses'.tr()),
           ),
-          items: _statusOptions.map((status) {
+          items: statusOptions.map((status) {
             return DropdownMenuItem(
-              value: status.isEmpty ? null : status,
+              value: status['value']!.isEmpty ? null : status['value'],
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Text(status.isEmpty ? 'all'.tr() : status.tr()),
+                child: Text(status['label']!.tr()),
               ),
             );
           }).toList(),
           onChanged: (newValue) {
             setState(() => _selectedStatus = newValue ?? '');
-            _refreshAppointments();
-          },
-        ),
-      ),
-    );
-  }
-
-  Widget _buildDoctorFilter() {
-    return Container(
-      width: 200,
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: AppBorderRadius.borderRadiusMD,
-      ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<int?>(
-          value: _selectedDoctorId,
-          isExpanded: true,
-          hint: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Text('all_doctors'.tr()),
-          ),
-          items: [
-            DropdownMenuItem<int?>(
-              value: null,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Text('all_doctors'.tr()),
-              ),
-            ),
-            ..._availableDoctors.map((doctor) {
-              return DropdownMenuItem<int?>(
-                value: doctor['id'],
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Text(doctor['name']),
-                ),
-              );
-            }),
-          ],
-          onChanged: (newValue) {
-            setState(() => _selectedDoctorId = newValue);
             _refreshAppointments();
           },
         ),
@@ -243,20 +197,6 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
     );
   }
 
-  // Widget _buildEmergencyFilter() {
-  //   return FilterChip(
-  //     label: Text('emergency_only'.tr()),
-  //     selected: _showEmergencyOnly,
-  //     onSelected: (selected) {
-  //       setState(() => _showEmergencyOnly = selected);
-  //       _refreshAppointments();
-  //     },
-  //     backgroundColor: AppColors.white,
-  //     selectedColor: AppColors.error.withValues(alpha: 0.2),
-  //     checkmarkColor: AppColors.error,
-  //   );
-  // }
-
   Widget _buildContent(
       BuildContext context, bool isMobile, AppointmentState appointmentState) {
     return Card(
@@ -268,7 +208,6 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
         child: Column(
           children: [
             if (isMobile) _buildMobileFilters(),
-            // const SizedBox(height: 16),
             Expanded(
               child: _buildDataGrid(appointmentState, isMobile),
             ),
@@ -321,8 +260,8 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
 
     final dataSource = AppointmentDataSource(
       appointments: appointmentState.appointments,
-      onEdit: (appointment) => _showAppointmentForm(context, appointment),
-      onStatusChange: _updateAppointmentStatus,
+      onViewDetails: (appointment) =>
+          _showAppointmentDetails(context, appointment),
     );
 
     return SfDataGridTheme(
@@ -358,75 +297,60 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
     return [
       GridColumn(
         columnName: 'patient',
-        // width: isMobile ? 120 : 150,
         columnWidthMode: ColumnWidthMode.fitByCellValue,
+        minimumWidth: MediaQuery.sizeOf(context).width * .25,
         label: Container(
           padding: const EdgeInsets.all(8),
-          alignment: Alignment.centerLeft,
+          alignment: AlignmentDirectional.centerStart,
           child: Text('patient'.tr(), style: _getHeaderTextStyle()),
         ),
       ),
       GridColumn(
-        columnName: 'doctor',
-        // width: isMobile ? 120 : 150,
+        columnName: 'staff',
         columnWidthMode: ColumnWidthMode.fitByCellValue,
+        minimumWidth: MediaQuery.sizeOf(context).width * .155,
         label: Container(
           padding: const EdgeInsets.all(8),
-          alignment: Alignment.centerLeft,
-          child: Text('doctor'.tr(), style: _getHeaderTextStyle()),
+          alignment: AlignmentDirectional.centerStart,
+          child: Text('medical_staff'.tr(), style: _getHeaderTextStyle()),
         ),
       ),
       GridColumn(
         columnName: 'date',
-        // width: 100,
         columnWidthMode: ColumnWidthMode.fitByCellValue,
         label: Container(
           padding: const EdgeInsets.all(8),
-          alignment: Alignment.centerLeft,
+          alignment: AlignmentDirectional.centerStart,
           child: Text('date'.tr(), style: _getHeaderTextStyle()),
         ),
       ),
       GridColumn(
         columnName: 'type',
-        // width: 100,
         columnWidthMode: ColumnWidthMode.fitByCellValue,
         label: Container(
           padding: const EdgeInsets.all(8),
-          alignment: Alignment.centerLeft,
+          alignment: AlignmentDirectional.centerStart,
           child: Text('type'.tr(), style: _getHeaderTextStyle()),
         ),
       ),
       GridColumn(
         columnName: 'status',
         width: 100,
-        // columnWidthMode: ColumnWidthMode.fitByColumnName,
         label: Container(
           padding: const EdgeInsets.all(8),
-          alignment: Alignment.centerLeft,
+          alignment: AlignmentDirectional.centerStart,
           child: Text('status'.tr(), style: _getHeaderTextStyle()),
         ),
       ),
       GridColumn(
-        columnName: 'actions',
-        width: 140,
-        // columnWidthMode: ColumnWidthMode.auto,
+        columnName: 'fee',
+        columnWidthMode: ColumnWidthMode.lastColumnFill,
         label: Container(
           padding: const EdgeInsets.all(8),
-          alignment: Alignment.center,
-          child: Text('actions'.tr(), style: _getHeaderTextStyle()),
+          alignment: AlignmentDirectional.centerStart,
+          child: Text('fee'.tr(), style: _getHeaderTextStyle()),
         ),
       ),
-      if (!isMobile)
-        GridColumn(
-          columnName: 'reason',
-          // width: 150,
-          columnWidthMode: ColumnWidthMode.lastColumnFill,
-          label: Container(
-            padding: const EdgeInsets.all(8),
-            alignment: Alignment.centerLeft,
-            child: Text('reason'.tr(), style: _getHeaderTextStyle()),
-          ),
-        )
     ];
   }
 
@@ -436,9 +360,6 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
       color: AppColors.primary,
     );
   }
-
-  // Keep the existing helper methods (_buildStatsGrid, _buildStatsShimmer, etc.)
-  // from your original code...
 
   Future<void> _selectFilterDate() async {
     final DateTime? picked = await showDatePicker(
@@ -486,32 +407,73 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _buildDetailRow('patient'.tr(), appointment.patientName),
-              _buildDetailRow('doctor'.tr(),
+              _buildDetailRow('medical_staff'.tr(),
                   '${appointment.medicalStaffName} (${appointment.specialization})'),
               _buildDetailRow('date'.tr(),
                   '${appointment.appointmentDate.day}/${appointment.appointmentDate.month}/${appointment.appointmentDate.year}'),
-              _buildDetailRow('type'.tr(), appointment.appointmentType.tr()),
-              _buildDetailRow('status'.tr(), appointment.status.tr()),
+              appointment.type == 'nurse_service'
+                  ? _buildDetailRow(
+                      'type'.tr(), appointment.serviceType.toString().tr())
+                  : _buildDetailRow('type'.tr(), appointment.type.tr()),
+              _buildDetailRow('status'.tr(), appointment.statusDisplay),
+              _buildDetailRow('fee'.tr(), '${appointment.serviceFee} SDG'),
               if (appointment.reason.isNotEmpty)
                 _buildDetailRow('reason'.tr(), appointment.reason),
             ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => SmartDialog.dismiss(),
-              child: Text('close'.tr()),
-            ),
-            FilledButton(
-              onPressed: () {
-                SmartDialog.dismiss();
-                _showAppointmentForm(context, appointment);
-              },
-              child: Text('edit'.tr()),
-            ),
-          ],
+          actions: _buildDetailsActions(appointment),
         );
       },
     );
+  }
+
+  List<Widget> _buildDetailsActions(Appointment appointment) {
+    final actions = <Widget>[
+      TextButton(
+        onPressed: () => SmartDialog.dismiss(),
+        child: Text('close'.tr()),
+      ),
+    ];
+
+    // Edit action - only for pending appointments and users with edit permission
+    if (appointment.status == 'pending' && _canEdit) {
+      actions.add(
+        FilledButton(
+          onPressed: () {
+            SmartDialog.dismiss();
+            _showAppointmentForm(context, appointment);
+          },
+          child: Text('edit'.tr()),
+        ),
+      );
+    }
+
+    // Status update actions
+    if (appointment.status == 'pending' && _canUpdateToScheduled) {
+      actions.add(
+        FilledButton(
+          onPressed: () => _updateAppointmentStatus(appointment, 'scheduled'),
+          style: FilledButton.styleFrom(backgroundColor: AppColors.success),
+          child: Text('confirm'.tr()),
+        ),
+      );
+    }
+
+    // Cancel action - different rules based on status and role
+    if ((appointment.status == 'pending' && _canCancelPending) ||
+        (appointment.status == 'scheduled' && _canRefund)) {
+      final actionText =
+          appointment.status == 'scheduled' ? 'refund'.tr() : 'cancel'.tr();
+      actions.add(
+        FilledButton(
+          onPressed: () => _updateAppointmentStatus(appointment, 'cancelled'),
+          style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+          child: Text(actionText),
+        ),
+      );
+    }
+
+    return actions;
   }
 
   Widget _buildDetailRow(String label, String value) {
@@ -521,7 +483,7 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 80,
+            width: 100,
             child: Text(
               label,
               style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w600),
@@ -536,11 +498,29 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
 
   Future<void> _updateAppointmentStatus(
       Appointment appointment, String newStatus) async {
+    String confirmationMessage = '';
+    String confirmationTitle = '';
+
     if (newStatus == 'cancelled') {
+      if (appointment.status == 'scheduled') {
+        confirmationTitle = 'confirm_refund'.tr();
+        confirmationMessage = 'refund_appointment_confirmation'
+            .tr(args: [appointment.patientName]);
+      } else {
+        confirmationTitle = 'confirm_cancellation'.tr();
+        confirmationMessage = 'cancel_appointment_confirmation'
+            .tr(args: [appointment.patientName]);
+      }
+    } else if (newStatus == 'scheduled') {
+      confirmationTitle = 'confirm_scheduling'.tr();
+      confirmationMessage = 'schedule_appointment_confirmation'
+          .tr(args: [appointment.patientName]);
+    }
+
+    if (confirmationMessage.isNotEmpty) {
       final confirmed = await _showConfirmationDialog(
-        title: 'confirm_cancellation'.tr(),
-        message: 'cancel_appointment_confirmation'
-            .tr(args: [appointment.patientName]),
+        title: confirmationTitle,
+        message: confirmationMessage,
       );
       if (!confirmed) return;
     }
@@ -560,6 +540,7 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
         SmartDialog.showToast('Status updated successfully');
         _refreshAppointments();
         ref.invalidate(appointmentStatsProvider);
+        SmartDialog.dismiss(); // Close the details dialog
       } else if (mounted) {
         SmartDialog.showToast(result.error);
       }
@@ -592,7 +573,7 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
     return result ?? false;
   }
 
-  // Responsive helper methods (keep from original code)
+  // Responsive helper methods
   EdgeInsets _getContentPadding(double screenWidth) {
     if (screenWidth < 480) return const EdgeInsets.all(5);
     if (screenWidth < 600) return const EdgeInsets.all(6);
@@ -625,8 +606,6 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
           runSpacing: 8,
           children: [
             SizedBox(width: 150, child: _buildStatusFilter()),
-            SizedBox(width: 150, child: _buildDoctorFilter()),
-            // _buildEmergencyFilter(),
           ],
         ),
         const SizedBox(height: 8),
@@ -640,7 +619,6 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
     );
   }
 
-  // Keep the existing stat card widgets from your original code...
   Widget _buildStatsGrid(AppointmentStats stats, bool isMobile) {
     final crossAxisCount = _getCrossAxisCount(context);
 
@@ -661,8 +639,27 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
           isMobile: isMobile,
         ),
         _StatCard(
+          title: "today's".tr(),
+          value: stats.today.toString(),
+          icon: Icons.today,
+          color: AppColors.success,
+          gradient: const LinearGradient(
+              colors: [Color.fromARGB(255, 52, 158, 73), Color.fromARGB(255, 70, 111, 81)]),
+          isMobile: isMobile,
+        ),
+        _StatCard(
+          title: 'pending'.tr(),
+          value: stats.pending.toString(),
+          icon: Icons.pending,
+          color: Colors.orange,
+          gradient: const LinearGradient(
+            colors: [Color(0xFFFF9800), Color(0xFFFFB74D)],
+          ),
+          isMobile: isMobile,
+        ),
+        _StatCard(
           title: 'scheduled'.tr(),
-          value: stats.confirmed.toString(),
+          value: stats.scheduled.toString(),
           icon: Icons.schedule,
           color: AppColors.info,
           gradient: const LinearGradient(
@@ -671,22 +668,15 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
           isMobile: isMobile,
         ),
         _StatCard(
-          title: 'completed'.tr(),
-          value: stats.completed.toString(),
-          icon: Icons.check_circle,
-          color: AppColors.success,
+          title: 'cancelled'.tr(),
+          value: stats.cancelled.toString(),
+          icon: Icons.cancel,
+          color: AppColors.error,
           gradient: const LinearGradient(
-            colors: [Color(0xFF4CAF50), Color(0xFF66BB6A)],
-          ),
-          isMobile: isMobile,
-        ),
-        _StatCard(
-          title: "today's".tr(),
-          value: stats.today.toString(),
-          icon: Icons.today,
-          color: AppColors.warning,
-          gradient: const LinearGradient(
-            colors: [Color(0xFFFFA726), Color(0xFFFFB74D)],
+            colors: [
+              Color.fromARGB(255, 245, 55, 55),
+              Color.fromARGB(255, 187, 102, 102)
+            ],
           ),
           isMobile: isMobile,
         ),
@@ -704,18 +694,25 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
       childAspectRatio: _getChildAspectRatio(context),
       crossAxisSpacing: isMobile ? 12 : 16,
       mainAxisSpacing: isMobile ? 12 : 16,
-      children:
-      [_StatCard(
+      children: [
+        _LoadStatCard(
           title: 'total'.tr(),
-          value: 'loading...',
           icon: Icons.calendar_today,
           color: AppColors.primary,
           gradient: AppColors.primaryGradient,
           isMobile: isMobile,
         ),
-        _StatCard(
+        _LoadStatCard(
+          title: 'pending'.tr(),
+          icon: Icons.pending,
+          color: Colors.orange,
+          gradient: const LinearGradient(
+            colors: [Color(0xFFFF9800), Color(0xFFFFB74D)],
+          ),
+          isMobile: isMobile,
+        ),
+        _LoadStatCard(
           title: 'scheduled'.tr(),
-          value: 'loading...',
           icon: Icons.schedule,
           color: AppColors.info,
           gradient: const LinearGradient(
@@ -723,27 +720,19 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
           ),
           isMobile: isMobile,
         ),
-        _StatCard(
-          title: 'completed'.tr(),
-          value: 'loading...',
-          icon: Icons.check_circle,
-          color: AppColors.success,
+        _LoadStatCard(
+          title: 'cancelled'.tr(),
+          icon: Icons.cancel,
+          color: AppColors.error,
           gradient: const LinearGradient(
-            colors: [Color(0xFF4CAF50), Color(0xFF66BB6A)],
+            colors: [
+              Color.fromARGB(255, 245, 55, 55),
+              Color.fromARGB(255, 187, 102, 102)
+            ],
           ),
           isMobile: isMobile,
         ),
-        _StatCard(
-          title: "today's".tr(),
-          value: 'loading...',
-          icon: Icons.today,
-          color: AppColors.warning,
-          gradient: const LinearGradient(
-            colors: [Color(0xFFFFA726), Color(0xFFFFB74D)],
-          ),
-          isMobile: isMobile,
-        )]
-          // List.generate(4, (index) => _StatCardShimmer(isMobile: isMobile)),
+      ],
     );
   }
 
@@ -769,7 +758,7 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
     final screenWidth = MediaQuery.sizeOf(context).width;
     if (screenWidth < 480) return 2;
     if (screenWidth < 768) return 2;
-    return 4;
+    return 5;
   }
 
   double _getChildAspectRatio(BuildContext context) {
@@ -782,15 +771,14 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
 class AppointmentDataSource extends DataGridSource {
   AppointmentDataSource({
     required List<Appointment> appointments,
-    required this.onEdit,
-    required this.onStatusChange,
+    required this.onViewDetails,
   }) {
     _appointments = appointments
         .map<DataGridRow>((appointment) => DataGridRow(cells: [
               DataGridCell<String>(
                   columnName: 'patient', value: appointment.patientName),
               DataGridCell<String>(
-                  columnName: 'doctor',
+                  columnName: 'staff',
                   value:
                       '${appointment.medicalStaffName}\n${appointment.specialization}'),
               DataGridCell<String>(
@@ -798,21 +786,17 @@ class AppointmentDataSource extends DataGridSource {
                   value:
                       '${appointment.appointmentDate.day}/${appointment.appointmentDate.month}/${appointment.appointmentDate.year}'),
               DataGridCell<String>(
-                  columnName: 'type', value: appointment.appointmentType.tr()),
+                  columnName: 'type', value: appointment.type.tr()),
               DataGridCell<Widget>(
                   columnName: 'status', value: _buildStatusChip(appointment)),
-              DataGridCell<Widget>(
-                  columnName: 'actions',
-                  value: _buildActionButtons(appointment)),
               DataGridCell<String>(
-                  columnName: 'reason', value: appointment.reason),
+                  columnName: 'fee', value: '${appointment.serviceFee} SDG'),
             ]))
         .toList();
   }
 
   late List<DataGridRow> _appointments;
-  final Function(Appointment) onEdit;
-  final Function(Appointment, String) onStatusChange;
+  final Function(Appointment) onViewDetails;
 
   @override
   List<DataGridRow> get rows => _appointments;
@@ -822,7 +806,7 @@ class AppointmentDataSource extends DataGridSource {
     return DataGridRowAdapter(
         cells: row.getCells().map<Widget>((dataGridCell) {
       return Container(
-        alignment: Alignment.centerLeft,
+        alignment: AlignmentDirectional.centerStart,
         padding: const EdgeInsets.all(8),
         child: dataGridCell.value is Widget
             ? dataGridCell.value
@@ -834,13 +818,13 @@ class AppointmentDataSource extends DataGridSource {
   Widget _buildStatusChip(Appointment appointment) {
     Color statusColor;
     switch (appointment.status) {
+      case 'pending':
+        statusColor = Colors.orange;
       case 'scheduled':
         statusColor = AppColors.info;
-      case 'completed':
-        statusColor = AppColors.success;
       case 'cancelled':
         statusColor = AppColors.error;
-      case 'no_show':
+      case 'refunded':
         statusColor = AppColors.warning;
       default:
         statusColor = AppColors.grey400;
@@ -854,7 +838,7 @@ class AppointmentDataSource extends DataGridSource {
         border: Border.all(color: statusColor),
       ),
       child: Text(
-        appointment.status.tr(),
+        appointment.statusDisplay,
         style: TextStyle(
           color: statusColor,
           fontSize: 12,
@@ -864,34 +848,8 @@ class AppointmentDataSource extends DataGridSource {
       ),
     );
   }
-
-  Widget _buildActionButtons(Appointment appointment) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        IconButton(
-          icon: const Icon(Icons.edit, size: 18),
-          onPressed: () => onEdit(appointment),
-          tooltip: 'Edit',
-        ),
-        if (appointment.status == 'scheduled') ...[
-          IconButton(
-            icon: const Icon(Icons.check_circle, size: 18, color: Colors.green),
-            onPressed: () => onStatusChange(appointment, 'completed'),
-            tooltip: 'Mark Completed',
-          ),
-          IconButton(
-            icon: const Icon(Icons.cancel, size: 18, color: Colors.red),
-            onPressed: () => onStatusChange(appointment, 'cancelled'),
-            tooltip: 'Cancel',
-          ),
-        ],
-      ],
-    );
-  }
 }
 
-// Keep the existing _StatCard and _StatCardShimmer classes from your original code...
 class _StatCard extends StatelessWidget {
   final String title;
   final String value;
@@ -946,7 +904,7 @@ class _StatCard extends StatelessWidget {
                   ),
                   child: Icon(icon, color: Colors.white, size: 20),
                 ),
-                const SizedBox(width: 12),
+                const Spacer(),
                 Text(
                   value,
                   style: (isMobile
@@ -956,6 +914,72 @@ class _StatCard extends StatelessWidget {
                     color: Colors.white,
                     fontWeight: FontWeight.bold,
                   ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _LoadStatCard extends StatelessWidget {
+  final String title;
+  final IconData icon;
+  final Color color;
+  final Gradient gradient;
+  final bool isMobile;
+
+  const _LoadStatCard({
+    required this.title,
+    required this.icon,
+    required this.color,
+    required this.gradient,
+    required this.isMobile,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: isMobile ? 90 : 110,
+      decoration: BoxDecoration(
+        gradient: gradient,
+        borderRadius: AppBorderRadius.borderRadiusLG,
+        boxShadow: [
+          BoxShadow(
+            color: color.withValues(alpha: 0.3),
+            blurRadius: 8,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              style: AppTextStyles.bodySmall.copyWith(
+                color: Colors.white.withValues(alpha: 0.9),
+              ),
+            ),
+            const Spacer(),
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.2),
+                    borderRadius: AppBorderRadius.borderRadiusMD,
+                  ),
+                  child: Icon(icon, color: Colors.white, size: 20),
+                ),
+                const Spacer(),
+                LoadingAnimationWidget.threeRotatingDots(
+                  color: AppColors.white,
+                  size: 35,
                 ),
               ],
             ),

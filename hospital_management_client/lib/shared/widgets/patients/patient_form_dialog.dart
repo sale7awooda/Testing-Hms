@@ -16,8 +16,7 @@ class PatientFormDialog extends ConsumerStatefulWidget {
   ConsumerState<PatientFormDialog> createState() => _PatientFormDialogState();
 }
 
-class _PatientFormDialogState extends ConsumerState<PatientFormDialog>
-    with SingleTickerProviderStateMixin {
+class _PatientFormDialogState extends ConsumerState<PatientFormDialog> {
   final _formKey = GlobalKey<FormState>();
   final _fullNameController = TextEditingController();
   final _phoneController = TextEditingController();
@@ -30,42 +29,18 @@ class _PatientFormDialogState extends ConsumerState<PatientFormDialog>
 
   String _selectedGender = 'male';
   String _selectedType = 'outpatient';
-  String? _selectedBloodType;
+  bool _hasInsurance = false;
   bool _isSubmitting = false;
-  // late AnimationController _animationController;
-  // late Animation<double> _scaleAnimation;
 
-  final List<String> _bloodTypes = [
-    'A+',
-    'A-',
-    'B+',
-    'B-',
-    'AB+',
-    'AB-',
-    'O+',
-    'O-'
-  ];
-  final List<String> _patientTypes = ['inpatient', 'outpatient', 'emergency'];
   final List<String> _genders = ['male', 'female'];
+  final List<String> _patientTypes = ['inpatient', 'outpatient', 'emergency'];
 
   @override
   void initState() {
     super.initState();
-    // _animationController = AnimationController(
-    //   duration: const Duration(milliseconds: 300),
-    //   vsync: this,
-    // );
-    // _scaleAnimation = Tween<double>(begin: 0.95, end: 1.0).animate(
-    //   CurvedAnimation(parent: _animationController, curve: Curves.easeOutBack),
-    // );
-
     if (widget.patient != null) {
       _populateForm();
     }
-
-    // WidgetsBinding.instance.addPostFrameCallback((_) {
-    //   _animationController.forward();
-    // });
   }
 
   void _populateForm() {
@@ -80,12 +55,11 @@ class _PatientFormDialogState extends ConsumerState<PatientFormDialog>
     _emergencyContactsController.text = patient.emergencyContacts ?? '';
     _selectedGender = patient.gender;
     _selectedType = patient.type;
-    _selectedBloodType = patient.bloodType;
+    _hasInsurance = patient.hasInsurance;
   }
 
   @override
   void dispose() {
-    // _animationController.dispose();
     _fullNameController.dispose();
     _phoneController.dispose();
     _addressController.dispose();
@@ -103,273 +77,259 @@ class _PatientFormDialogState extends ConsumerState<PatientFormDialog>
     final screenHeight = MediaQuery.of(context).size.height;
 
     return Dialog(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        insetPadding: const EdgeInsets.all(10),
-        child: Container(
-          width: 650,
-          constraints: BoxConstraints(maxHeight: screenHeight * 0.85),
-          decoration: BoxDecoration(
-            color: AppColors.white,
-            borderRadius: AppBorderRadius.borderRadiusXL,
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.2),
-                blurRadius: 25,
-                offset: const Offset(0, 10),
-              ),
-            ],
-          ),
-          child: Form(
-            key: _formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // Enhanced Header with gradient
-                Container(
-                  padding: const EdgeInsets.all(24),
-                  decoration: BoxDecoration(
-                    gradient: AppColors.primaryGradient,
-                    borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(16),
-                    ),
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.all(10),
+      child: Container(
+        width: 650,
+        constraints: BoxConstraints(maxHeight: screenHeight * 0.85),
+        decoration: BoxDecoration(
+          color: AppColors.white,
+          borderRadius: AppBorderRadius.borderRadiusXL,
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.2),
+              blurRadius: 25,
+              offset: const Offset(0, 10),
+            ),
+          ],
+        ),
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Header
+              Container(
+                padding: const EdgeInsets.all(24),
+                decoration: BoxDecoration(
+                  gradient: AppColors.primaryGradient,
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(16),
                   ),
-                  child: Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: AppColors.white.withValues(alpha: 0.2),
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(
-                          isEditing
-                              ? Icons.edit_rounded
-                              : Icons.person_add_rounded,
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: AppColors.white.withValues(alpha: 0.2),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        isEditing ? Icons.edit_rounded : Icons.person_add_rounded,
+                        color: AppColors.white,
+                        size: 24,
+                      ),
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            isEditing ? 'edit_patient'.tr() : 'create_patient'.tr(),
+                            style: AppTextStyles.heading3.copyWith(
+                              color: AppColors.white,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            isEditing
+                                ? 'update_patient_details'.tr()
+                                : 'add_new_patient_to_system'.tr(),
+                            style: AppTextStyles.caption.copyWith(
+                              color: AppColors.white.withValues(alpha: 0.9),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (!_isSubmitting)
+                      IconButton(
+                        icon: Icon(
+                          Icons.close_rounded,
                           color: AppColors.white,
                           size: 24,
                         ),
+                        onPressed: () => Navigator.of(context).pop(),
                       ),
-                      const SizedBox(width: 16),
-                      Expanded(
+                  ],
+                ),
+              ),
+
+              // Form Content
+              Expanded(
+                child: _isSubmitting
+                    ? _buildLoadingState()
+                    : SingleChildScrollView(
+                        padding: const EdgeInsets.all(24),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              isEditing
-                                  ? 'edit_patient'.tr()
-                                  : 'create_patient'.tr(),
-                              style: AppTextStyles.heading3.copyWith(
-                                color: AppColors.white,
-                                fontWeight: FontWeight.w700,
-                              ),
+                            // Personal Information Section
+                            _buildSectionHeader(
+                              'personal_info'.tr(),
+                              Icons.person_outlined,
                             ),
-                            const SizedBox(height: 4),
-                            Text(
-                              isEditing
-                                  ? 'update_patient_details'.tr()
-                                  : 'add_new_patient_to_system'.tr(),
-                              style: AppTextStyles.caption.copyWith(
-                                color: AppColors.white.withValues(alpha: 0.9),
-                              ),
+                            const SizedBox(height: 10),
+
+                            // Full Name
+                            _buildTextField(
+                              controller: _fullNameController,
+                              label: 'full_name'.tr(),
+                              icon: Icons.badge_outlined,
+                              isRequired: true,
+                              validator: (value) {
+                                if (value == null || value.isEmpty) {
+                                  return 'required_field'.tr();
+                                }
+                                return null;
+                              },
                             ),
-                          ],
-                        ),
-                      ),
-                      if (!_isSubmitting)
-                        IconButton(
-                          icon: Icon(
-                            Icons.close_rounded,
-                            color: AppColors.white,
-                            size: 24,
-                          ),
-                          onPressed: () => Navigator.of(context).pop(),
-                        ),
-                    ],
-                  ),
-                ),
+                            const SizedBox(height: 10),
 
-                // Form Content
-                Expanded(
-                  child: _isSubmitting
-                      ? _buildLoadingState()
-                      : SingleChildScrollView(
-                          padding: const EdgeInsets.all(24),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              // Personal Information Section
-                              _buildSectionHeader(
-                                'personal_info'.tr(),
-                                Icons.person_outlined,
-                              ),
-                              const SizedBox(height: 10),
+                            // Age, Gender, Patient Type in grid
+                            GridView.count(
+                              shrinkWrap: true,
+                              physics: const NeverScrollableScrollPhysics(),
+                              crossAxisCount: 2,
+                              crossAxisSpacing: 10,
+                              mainAxisSpacing: 10,
+                              childAspectRatio: 4.0,
+                              children: [
+                                // Age
+                                _buildTextField(
+                                  controller: _ageController,
+                                  label: 'age'.tr(),
+                                  icon: Icons.cake_outlined,
+                                  keyboardType: TextInputType.number,
+                                  isRequired: true,
+                                  validator: (value) {
+                                    if (value == null || value.isEmpty) {
+                                      return 'required_field'.tr();
+                                    }
+                                    final age = int.tryParse(value);
+                                    if (age == null || age < 0 || age > 150) {
+                                      return 'invalid_age'.tr();
+                                    }
+                                    return null;
+                                  },
+                                ),
+                                // Gender
+                                _buildDropdown(
+                                  value: _selectedGender,
+                                  label: 'gender'.tr(),
+                                  icon: Icons.female_outlined,
+                                  items: _genders,
+                                  onChanged: (value) {
+                                    setState(() {
+                                      _selectedGender = value!;
+                                    });
+                                  },
+                                  isRequired: true,
+                                ),
+                                // Patient Type
+                                _buildDropdown(
+                                  value: _selectedType,
+                                  label: 'type'.tr(),
+                                  icon: Icons.local_hospital_outlined,
+                                  items: _patientTypes,
+                                  onChanged: (value) {
+                                    setState(() {
+                                      _selectedType = value!;
+                                    });
+                                  },
+                                  isRequired: true,
+                                ),
+                                // Insurance Checkbox
+                                _buildInsuranceCheckbox(),
+                              ],
+                            ),
+                            const SizedBox(height: 15),
 
-                              // Full Name
-                              _buildTextField(
-                                controller: _fullNameController,
-                                label: 'full_name'.tr(),
-                                icon: Icons.badge_outlined,
-                                isRequired: true,
-                                validator: (value) {
-                                  if (value == null || value.isEmpty) {
-                                    return 'required_field'.tr();
-                                  }
-                                  return null;
-                                },
-                              ),
-                              const SizedBox(height: 10),
+                            // Contact Information Section
+                            _buildSectionHeader(
+                              'contact_info'.tr(),
+                              Icons.contact_phone_outlined,
+                            ),
+                            const SizedBox(height: 10),
 
-                              // Age, Gender, Blood Type, Patient Type in 2x2 grid
-                              GridView.count(
-                                shrinkWrap: true,
-                                physics: const NeverScrollableScrollPhysics(),
-                                crossAxisCount: 2,
-                                crossAxisSpacing: 10,
-                                mainAxisSpacing: 10,
-                                childAspectRatio: 4.0,
-                                children: [
-                                  // Age
-                                  _buildTextField(
-                                    controller: _ageController,
-                                    label: 'age'.tr(),
-                                    icon: Icons.cake_outlined,
-                                    keyboardType: TextInputType.number,
-                                    isRequired: true,
-                                    validator: (value) {
-                                      if (value == null || value.isEmpty) {
-                                        return 'required_field'.tr();
-                                      }
-                                      final age = int.tryParse(value);
-                                      if (age == null || age < 0 || age > 150) {
-                                        return 'invalid_age'.tr();
-                                      }
-                                      return null;
-                                    },
-                                  ),
-                                  // Gender
-                                  _buildDropdown(
-                                    value: _selectedGender,
-                                    label: 'gender'.tr(),
-                                    icon: Icons.female_outlined,
-                                    items: _genders,
-                                    onChanged: (value) {
-                                      setState(() {
-                                        _selectedGender = value!;
-                                      });
-                                    },
-                                    isRequired: true,
-                                  ),
-                                  // Blood Type
-                                  _buildDropdown(
-                                    value: _selectedBloodType,
-                                    label: 'blood_type'.tr(),
-                                    icon: Icons.bloodtype_outlined,
-                                    items: _bloodTypes,
-                                    onChanged: (value) {
-                                      setState(() {
-                                        _selectedBloodType = value;
-                                      });
-                                    },
-                                  ),
-                                  // Patient Type
-                                  _buildDropdown(
-                                    value: _selectedType,
-                                    label: 'type'.tr(),
-                                    icon: Icons.local_hospital_outlined,
-                                    items: _patientTypes,
-                                    onChanged: (value) {
-                                      setState(() {
-                                        _selectedType = value!;
-                                      });
-                                    },
-                                    isRequired: true,
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 15),
+                            // Phone
+                            _buildTextField(
+                              controller: _phoneController,
+                              label: 'phone'.tr(),
+                              icon: Icons.phone_iphone_outlined,
+                              keyboardType: TextInputType.phone,
+                              isRequired: true,
+                              validator: (value) {
+                                if (value == null || value.isEmpty) {
+                                  return 'required_field'.tr();
+                                }
+                                if (!RegExp(r'^[0-9+\-\s()]{10,}$').hasMatch(value)) {
+                                  return 'invalid_phone'.tr();
+                                }
+                                return null;
+                              },
+                            ),
+                            const SizedBox(height: 10),
 
-                              // Contact Information Section
-                              _buildSectionHeader(
-                                'contact_info'.tr(),
-                                Icons.contact_phone_outlined,
-                              ),
-                              const SizedBox(height: 10),
+                            // Address
+                            _buildTextField(
+                              controller: _addressController,
+                              label: 'address'.tr(),
+                              icon: Icons.location_on_outlined,
+                              maxLines: 2,
+                              isRequired: true,
+                              validator: (value) {
+                                if (value == null || value.isEmpty) {
+                                  return 'required_field'.tr();
+                                }
+                                return null;
+                              },
+                            ),
+                            const SizedBox(height: 10),
 
-                              // Phone
-                              _buildTextField(
-                                controller: _phoneController,
-                                label: 'phone'.tr(),
-                                icon: Icons.phone_iphone_outlined,
-                                keyboardType: TextInputType.phone,
-                                isRequired: true,
-                                validator: (value) {
-                                  if (value == null || value.isEmpty) {
-                                    return 'required_field'.tr();
-                                  }
-                                  if (!RegExp(r'^[0-9+\-\s()]{10,}$')
-                                      .hasMatch(value)) {
-                                    return 'invalid_phone'.tr();
-                                  }
-                                  return null;
-                                },
-                              ),
-                              const SizedBox(height: 10),
+                            // Emergency Contacts
+                            _buildTextField(
+                              controller: _emergencyContactsController,
+                              label: 'emergency_contacts'.tr(),
+                              icon: Icons.emergency_outlined,
+                              maxLines: 2,
+                              helperText: 'emergency_contacts_helper'.tr(),
+                            ),
+                            const SizedBox(height: 15),
 
-                              // Address
-                              _buildTextField(
-                                controller: _addressController,
-                                label: 'address'.tr(),
-                                icon: Icons.location_on_outlined,
-                                maxLines: 2,
-                                isRequired: true,
-                                validator: (value) {
-                                  if (value == null || value.isEmpty) {
-                                    return 'required_field'.tr();
-                                  }
-                                  return null;
-                                },
-                              ),
-                              const SizedBox(height: 10),
+                            // Medical Information Section
+                            _buildSectionHeader(
+                              'medical_info'.tr(),
+                              Icons.medical_services_outlined,
+                            ),
+                            const SizedBox(height: 10),
 
-                              // Emergency Contacts
-                              _buildTextField(
-                                controller: _emergencyContactsController,
-                                label: 'emergency_contacts'.tr(),
-                                icon: Icons.emergency_outlined,
-                                maxLines: 2,
-                                helperText: 'emergency_contacts_helper'.tr(),
-                              ),
-                              const SizedBox(height: 15),
+                            // Symptoms
+                            _buildTextField(
+                              controller: _symptomsController,
+                              label: 'symptoms'.tr(),
+                              icon: Icons.sick_outlined,
+                              maxLines: 3,
+                              helperText: 'symptoms_helper'.tr(),
+                            ),
+                            const SizedBox(height: 10),
 
-                              // Medical Information Section
-                              _buildSectionHeader(
-                                'medical_info'.tr(),
-                                Icons.medical_services_outlined,
-                              ),
-                              const SizedBox(height: 10),
+                            // Medical History
+                            _buildTextField(
+                              controller: _medicalHistoryController,
+                              label: 'medical_history'.tr(),
+                              icon: Icons.history_outlined,
+                              maxLines: 3,
+                              helperText: 'medical_history_helper'.tr(),
+                            ),
+                            const SizedBox(height: 10),
 
-                              // Symptoms
-                              _buildTextField(
-                                controller: _symptomsController,
-                                label: 'symptoms'.tr(),
-                                icon: Icons.sick_outlined,
-                                maxLines: 3,
-                                helperText: 'symptoms_helper'.tr(),
-                              ),
-                              const SizedBox(height: 10),
-
-                              // Medical History
-                              _buildTextField(
-                                controller: _medicalHistoryController,
-                                label: 'medical_history'.tr(),
-                                icon: Icons.history_outlined,
-                                maxLines: 3,
-                                helperText: 'medical_history_helper'.tr(),
-                              ),
-                              const SizedBox(height: 10),
-
-                              // Insurance Details
+                            // Insurance Details (only show if has insurance)
+                            if (_hasInsurance)
                               _buildTextField(
                                 controller: _insuranceDetailsController,
                                 label: 'insurance_details'.tr(),
@@ -377,49 +337,49 @@ class _PatientFormDialogState extends ConsumerState<PatientFormDialog>
                                 maxLines: 2,
                                 helperText: 'insurance_details_helper'.tr(),
                               ),
-                            ],
-                          ),
+                          ],
                         ),
-                ),
-
-                // Enhanced Actions with better visual feedback
-                Container(
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: AppColors.grey50,
-                    border: Border(
-                      top: BorderSide(color: AppColors.grey200),
-                    ),
-                    borderRadius: const BorderRadius.vertical(
-                      bottom: Radius.circular(16),
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      if (!_isSubmitting)
-                        _buildActionButton(
-                          text: 'cancel'.tr(),
-                          icon: Icons.close_rounded,
-                          type: ActionButtonType.secondary,
-                          onPressed: () => Navigator.of(context).pop(),
-                        ),
-                      const SizedBox(width: 15),
-                      _buildActionButton(
-                        text: isEditing ? 'update'.tr() : 'create'.tr(),
-                        icon:
-                            isEditing ? Icons.check_rounded : Icons.add_rounded,
-                        type: ActionButtonType.primary,
-                        isLoading: _isSubmitting,
-                        onPressed: _submitForm,
                       ),
-                    ],
+              ),
+
+              // Actions
+              Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: AppColors.grey50,
+                  border: Border(
+                    top: BorderSide(color: AppColors.grey200),
+                  ),
+                  borderRadius: const BorderRadius.vertical(
+                    bottom: Radius.circular(16),
                   ),
                 ),
-              ],
-            ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    if (!_isSubmitting)
+                      _buildActionButton(
+                        text: 'cancel'.tr(),
+                        icon: Icons.close_rounded,
+                        type: ActionButtonType.secondary,
+                        onPressed: () => Navigator.of(context).pop(),
+                      ),
+                    const SizedBox(width: 15),
+                    _buildActionButton(
+                      text: isEditing ? 'update'.tr() : 'create'.tr(),
+                      icon: isEditing ? Icons.check_rounded : Icons.add_rounded,
+                      type: ActionButtonType.primary,
+                      isLoading: _isSubmitting,
+                      onPressed: _submitForm,
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-        ));
+        ),
+      ),
+    );
   }
 
   Widget _buildLoadingState() {
@@ -433,9 +393,7 @@ class _PatientFormDialogState extends ConsumerState<PatientFormDialog>
           ),
           const SizedBox(height: 20),
           Text(
-            widget.patient != null
-                ? 'updating_patient'.tr()
-                : 'creating_patient'.tr(),
+            widget.patient != null ? 'updating_patient'.tr() : 'creating_patient'.tr(),
             style: AppTextStyles.heading4.copyWith(
               color: AppColors.grey600,
               fontWeight: FontWeight.w600,
@@ -589,6 +547,39 @@ class _PatientFormDialogState extends ConsumerState<PatientFormDialog>
     );
   }
 
+  Widget _buildInsuranceCheckbox() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: Row(
+        children: [
+          Icon(
+            Icons.credit_card_outlined,
+            color: AppColors.primary,
+            size: 24,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              'has_insurance'.tr(),
+              style: AppTextStyles.body.copyWith(
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+          Switch(
+            value: _hasInsurance,
+            onChanged: (value) {
+              setState(() {
+                _hasInsurance = value;
+              });
+            },
+            activeThumbColor: AppColors.primary,
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildActionButton({
     required String text,
     required IconData icon,
@@ -652,7 +643,6 @@ class _PatientFormDialogState extends ConsumerState<PatientFormDialog>
           address: _addressController.text.trim(),
           age: int.parse(_ageController.text),
           gender: _selectedGender,
-          bloodType: _selectedBloodType,
           type: _selectedType,
           symptoms: _symptomsController.text.trim().isEmpty
               ? null
@@ -660,6 +650,7 @@ class _PatientFormDialogState extends ConsumerState<PatientFormDialog>
           medicalHistory: _medicalHistoryController.text.trim().isEmpty
               ? null
               : _medicalHistoryController.text.trim(),
+          hasInsurance: _hasInsurance,
           insuranceDetails: _insuranceDetailsController.text.trim().isEmpty
               ? null
               : _insuranceDetailsController.text.trim(),
@@ -676,14 +667,11 @@ class _PatientFormDialogState extends ConsumerState<PatientFormDialog>
             : await patientProv.createPatient(patient);
 
         if (result.isSuccess && mounted) {
-          // Add success animation before closing
-          // await _animationController.reverse();
           Navigator.of(context).pop();
         } else if (mounted) {
           setState(() {
             _isSubmitting = false;
           });
-          // Show error with better UX
           _showErrorSnackbar(result.error);
         }
       } catch (e) {

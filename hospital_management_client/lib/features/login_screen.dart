@@ -22,55 +22,43 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   bool _isLoading = false;
   bool _obscurePassword = true;
   String _errorMessage = '';
-  final bool _serverOnline = false;
+  // bool _serverOnline = false;
   String? _selectedRole;
+  // bool _checkingServerStatus = false;
 
-  // Demo credentials data - UPDATED to match database
-  final List<Map<String, String>> _demoUsers = [
-    {
-      'username': 'admin',
-      'password': 'admin123',
-      'role': 'admin',
-      'roleDisplay': 'administrator'.tr()
-    },
-    {
-      'username': 'reception',
-      'password': 'Reception123',
-      'role': 'receptionist',
-      'roleDisplay': 'receptionist'.tr()
-    },
-    {
-      'username': 'manager',
-      'password': 'Manager123',
-      'role': 'manager',
-      'roleDisplay': 'manager'.tr()
-    },
-    {
-      'username': 'labtech',
-      'password': 'Labtech123',
-      'role': 'labTech', // FIXED: was 'lapTech'
-      'roleDisplay': 'lab_technician'.tr()
-    },
-    {
-      'username': 'accountant',
-      'password': 'Accountant123',
-      'role': 'accountant',
-      'roleDisplay': 'accountant'.tr()
-    },
-    {
-      'username': 'drjohn',
-      'password': 'Doctor123',
-      'role': 'doctor',
-      'roleDisplay': 'doctor'.tr()
-    },
-    {
-      'username': 'nurseemily',
-      'password': 'Nurse123',
-      'role': 'nurse',
-      'roleDisplay': 'nurse'.tr()
-    },
-  ];
-
+// In login_screen.dart - UPDATED demo users
+final List<Map<String, String>> _demoUsers = [
+  {
+    'username': 'admin',
+    'password': 'admin123',
+    'role': 'admin',
+    'roleDisplay': 'administrator'.tr()
+  },
+  {
+    'username': 'reception',
+    'password': 'Reception123', 
+    'role': 'receptionist',
+    'roleDisplay': 'receptionist'.tr()
+  },
+  {
+    'username': 'manager',
+    'password': 'Manager123',
+    'role': 'manager',
+    'roleDisplay': 'manager'.tr()
+  },
+  {
+    'username': 'labTech', // Note: capital T to match database
+    'password': 'Labtech123',
+    'role': 'labTech',
+    'roleDisplay': 'lab_technician'.tr()
+  },
+  {
+    'username': 'accountant',
+    'password': 'Accountant123',
+    'role': 'accountant',
+    'roleDisplay': 'accountant'.tr()
+  },
+];
   @override
   void initState() {
     super.initState();
@@ -87,78 +75,67 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     });
   }
 
-  Future<void> _login() async {
-    if (!_formKey.currentState!.validate()) return;
+// In your login_screen.dart, update the _login method:
+Future<void> _login() async {
+  if (!_formKey.currentState!.validate()) return;
 
-    setState(() {
-      _isLoading = true;
-      _errorMessage = '';
-    });
+  setState(() {
+    _isLoading = true;
+    _errorMessage = '';
+  });
 
-    try {
-      final auth = ref.read(authProvider);
-      final success = await auth.login(
-        _usernameController.text.trim(),
-        _passwordController.text,
-        ref,
-      );
+  try {
+    final auth = ref.read(authProvider);
+    final success = await auth.login(
+      _usernameController.text.trim(),
+      _passwordController.text,
+      ref,
+    );
 
-      if (success && mounted) {
-        debugPrint('✅ Login successful, navigating to dashboard...');
-        context.go('/dashboard');
-      } else {
-        setState(() {
-          _errorMessage = 'login.invalid_credentials'.tr();
-        });
-        debugPrint('❌ Login failed - invalid credentials');
-      }
-    } on DioException catch (e) {
-      debugPrint('📡 Dio error during login:');
-      debugPrint('   Status: ${e.response?.statusCode}');
-      debugPrint('   Message: ${e.response?.statusMessage}');
-      debugPrint('   Data: ${e.response?.data}');
+    if (success && mounted) {
+      debugPrint('✅ Login successful, navigating to dashboard...');
       
-      String errorMessage = 'login.connection_failed'.tr();
-      if (e.response?.data != null && e.response!.data['error'] != null) {
-        errorMessage = e.response!.data['error'];
-      }
+      // Small delay to ensure state is updated
+      await Future.delayed(const Duration(milliseconds: 500));
       
-      setState(() {
-        _errorMessage = errorMessage;
-      });
-    } catch (e) {
-      debugPrint('💥 General login error: $e');
-      setState(() {
-        _errorMessage = 'login.connection_failed'.tr();
-      });
-    } finally {
       if (mounted) {
-        setState(() => _isLoading = false);
+        context.go('/dashboard');
       }
+    } else {
+      setState(() {
+        _errorMessage = 'invalid_credentials'.tr();
+      });
+      debugPrint('❌ Login failed - invalid credentials or server error');
+    }
+  } on DioException catch (e) {
+    String errorMessage = 'connection_failed'.tr();
+    
+    if (e.response?.statusCode == 401) {
+      errorMessage = 'invalid_credentials'.tr();
+    } else if (e.type == DioExceptionType.connectionTimeout ||
+              e.type == DioExceptionType.receiveTimeout) {
+      errorMessage = 'server_timeout'.tr();
+    } else if (e.type == DioExceptionType.connectionError) {
+      errorMessage = 'server_unreachable'.tr();
+    } else if (e.response?.data != null && e.response!.data['error'] != null) {
+      errorMessage = e.response!.data['error'];
+    }
+    
+    setState(() {
+      _errorMessage = errorMessage;
+    });
+  } catch (e) {
+    debugPrint('💥 General login error: $e');
+    setState(() {
+      _errorMessage = 'connection_failed'.tr();
+    });
+  } finally {
+    if (mounted) {
+      setState(() => _isLoading = false);
     }
   }
+}
 
-  // Future<void> _checkServerStatus() async {
-  //   try {
-  //     final dio = Dio();
-  //     final response = await dio.get(
-  //       'http://10.43.139.250:5001/api/health',
-  //       options: Options(
-  //         receiveTimeout: const Duration(seconds: 10),
-  //         sendTimeout: const Duration(seconds: 10),
-  //       ),
-  //     );
-  //     if (mounted) {
-  //       setState(() => _serverOnline = response.statusCode == 200);
-  //     }
-  //     debugPrint('✅ Server status check: ${response.statusCode}');
-  //   } catch (e) {
-  //     if (mounted) {
-  //       setState(() => _serverOnline = false);
-  //     }
-  //     debugPrint('❌ Server status check failed: $e');
-  //   }
-  // }
 
   void _onRoleSelected(String role) {
     setState(() {
@@ -207,7 +184,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
                   // Footer Section
                   SizedBox(height: _getFooterSpacing(screenSize.height)),
-                  _buildFooter(isMobile, isTablet),
+                  // _buildFooter(isMobile, isTablet),
                 ],
               ),
             ),
@@ -353,7 +330,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               TextFormField(
                 controller: _usernameController,
                 decoration: _buildInputDecoration(
-                  label: 'login.username'.tr(),
+                  label: 'username'.tr(),
                   icon: Icons.person_outline,
                   isMobile: isMobile,
                 ),
@@ -371,7 +348,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 controller: _passwordController,
                 obscureText: _obscurePassword,
                 decoration: _buildInputDecoration(
-                  label: 'login.password'.tr(),
+                  label: 'password'.tr(),
                   icon: Icons.lock_outline,
                   isMobile: isMobile,
                 ).copyWith(
@@ -409,6 +386,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 height: isMobile ? 48 : 56,
                 child: ElevatedButton(
                   onPressed: _isLoading ? null : _login,
+                  // || _checkingServerStatus ? null : _login,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.primary,
                     foregroundColor: AppColors.white,
@@ -429,7 +407,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           ),
                         )
                       : Text(
-                          'login.sign_in'.tr(),
+                          'login'.tr(),
                           style: AppTextStyles.body.copyWith(
                             fontWeight: FontWeight.w600,
                             color: AppColors.white,
@@ -450,7 +428,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'login.select_role'.tr(),
+          'select_role'.tr(),
           style: AppTextStyles.bodySmall.copyWith(
             color: AppColors.grey600,
             fontWeight: FontWeight.w600,
@@ -578,44 +556,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           ),
         ],
       ),
-    );
-  }
-
-  Widget _buildFooter(bool isMobile, bool isTablet) {
-    return Column(
-      children: [
-        // Server Status
-        Container(
-          padding: const EdgeInsets.symmetric(
-            horizontal: 20,
-            vertical: 12,
-          ),
-          decoration: BoxDecoration(
-            color: AppColors.white.withValues(alpha: 0.1),
-            borderRadius: AppBorderRadius.borderRadiusMD,
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                _serverOnline ? Icons.check_circle : Icons.error_outline,
-                color: _serverOnline ? AppColors.success : AppColors.warning,
-                size: 18,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                _serverOnline
-                    ? 'login.server_online'.tr()
-                    : 'login.server_offline'.tr(),
-                style: AppTextStyles.bodySmall.copyWith(
-                  color: AppColors.white.withValues(alpha: 0.9),
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
     );
   }
 

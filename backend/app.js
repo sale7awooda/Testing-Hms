@@ -1,28 +1,18 @@
-// app.js
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const path = require('path');
-const fs = require('fs'); // ADD THIS IMPORT
+const fs = require('fs');
 const { initDatabase } = require('./config/database');
 
 // Import all routes
 const authRoutes = require('./routes/auth');
 const patientRoutes = require('./routes/patients');
 const appointmentRoutes = require('./routes/appointments');
-const laboratoryRoutes = require('./routes/laboratory');
 const billingRoutes = require('./routes/billingRoutes');
-const hrRoutes = require('./routes/hr');
-const reportsRoutes = require('./routes/reports');
-const settingsRoutes = require('./routes/settings');
-const medicalProfessionalsRoutes = require('./routes/medicalProfessionals');
-
-// Import new patient journey routes
-const admissionRoutes = require('./routes/admissionRoutes');
-const operationRoutes = require('./routes/operationRoutes');
-const nurseRoutes = require('./routes/nurseRoutes');
-const paymentRoutes = require('./routes/paymentRoutes');
+const medicalStaffRoutes = require('./routes/medicalStaffRoutes');
+const nurseServicesRoutes = require('./routes/nurseServices');
 
 const app = express();
 const PORT = process.env.PORT || 5001;
@@ -197,24 +187,16 @@ if (fs.existsSync(flutterBuildPath)) {
     console.log('⚠️  Flutter build not found, static files disabled');
 }
 
-// API Route groups
+// API Route groups - Only essential routes for now
 const apiRoutes = [
     // Core system routes
     { path: '/auth', router: authRoutes },
     { path: '/patients', router: patientRoutes },
     { path: '/appointments', router: appointmentRoutes },
-    { path: '/laboratory', router: laboratoryRoutes },
     { path: '/billing', router: billingRoutes },
-    { path: '/hr', router: hrRoutes },
-    { path: '/reports', router: reportsRoutes },
-    { path: '/settings', router: settingsRoutes },
-    { path: '/medical-professionals', router: medicalProfessionalsRoutes},
-    
-    // New patient journey routes
-    { path: '/admissions', router: admissionRoutes },
-    { path: '/operations', router: operationRoutes },
-    { path: '/nurses', router: nurseRoutes },
-    { path: '/payments', router: paymentRoutes }
+    { path: '/medical-staff', router: medicalStaffRoutes },
+    {path: '/nurse-services', router: nurseServicesRoutes }
+
 ];
 
 // Register all API routes
@@ -253,12 +235,7 @@ app.get('/api/system/info', (req, res) => {
             patientManagement: true,
             appointmentScheduling: true,
             billingSystem: true,
-            laboratory: true,
-            admissions: true,
-            operations: true,
-            nurseManagement: true,
-            paymentProcessing: true,
-            reporting: true
+            medicalStaffManagement: true
         }
     });
 });
@@ -269,14 +246,14 @@ app.get('*', (req, res, next) => {
     if (req.path.startsWith('/api/')) {
         return next();
     }
-    
+
     const indexPath = path.join(__dirname, '../hospital_management_client/build/web', 'index.html');
-    
+
     if (fs.existsSync(indexPath)) {
         res.sendFile(indexPath, (err) => {
             if (err) {
                 console.error('Error serving index.html:', err);
-                res.status(404).json({ 
+                res.status(404).json({
                     error: 'Frontend application not found',
                     message: 'Flutter web build is not available. Please build the Flutter project first.',
                     buildInstructions: 'Run: flutter build web --release in the hospital_management_client directory'
@@ -342,8 +319,8 @@ app.use((error, req, res, next) => {
     // Default error response
     res.status(500).json({
         error: 'Internal Server Error',
-        message: process.env.NODE_ENV === 'production' 
-            ? 'Something went wrong' 
+        message: process.env.NODE_ENV === 'production'
+            ? 'Something went wrong'
             : error.message,
         ...(process.env.NODE_ENV === 'development' && { stack: error.stack })
     });
@@ -359,16 +336,16 @@ app.use('/api/*', (req, res) => {
 });
 
 // Graceful shutdown handling
-const gracefulShutdown = (signal) => {
+const gracefulShutdown = (signal, server) => {
     console.log(`\n📢 Received ${signal}. Starting graceful shutdown...`);
-    
+
     if (server) {
         server.close((err) => {
             if (err) {
                 console.error('Error during shutdown:', err);
                 process.exit(1);
             }
-            
+
             console.log('✅ HTTP server closed.');
             console.log('👋 Hospital Management System shut down gracefully.');
             process.exit(0);
@@ -388,7 +365,7 @@ const gracefulShutdown = (signal) => {
 const startServer = async () => {
     try {
         console.log('🚀 Initializing Hospital Management System...');
-        
+
         // Initialize database (this now includes all default data)
         await initDatabase();
         console.log('✅ Database initialized successfully');
@@ -400,10 +377,10 @@ const startServer = async () => {
             console.log(`📍 Server running on port: ${PORT}`);
             console.log(`🌐 Environment: ${process.env.NODE_ENV || 'development'}`);
             console.log(`📊 API Routes: ${apiRoutes.length} routes registered`);
-            
+
             console.log('\n🔗 Access URLs:');
             console.log(`   Local:  http://localhost:${PORT}`);
-            
+
             // Log network IPs
             console.log('\n🌍 Network Access:');
             for (const interfaceName in interfaces) {
@@ -417,34 +394,32 @@ const startServer = async () => {
             console.log('\n📋 Available Services:');
             console.log('   ✅ Patient Registration & Management');
             console.log('   ✅ Appointment Scheduling');
-            console.log('   ✅ Admission & Discharge');
-            console.log('   ✅ Operation Theater Management');
-            console.log('   ✅ Nurse Assignment & Management');
+            console.log('   ✅ Medical Staff Management');
             console.log('   ✅ Billing & Payment Processing');
-            console.log('   ✅ Laboratory Management');
-            console.log('   ✅ HR & Staff Management');
-            console.log('   ✅ Reports & Analytics');
-            console.log('   ✅ System Settings');
 
             console.log('\n👥 Default Users:');
             console.log('   🔑 Admin: admin / admin123');
             console.log('   📞 Reception: reception / Reception123');
-            console.log('   👨‍⚕️ Doctor: drjohn / Doctor123');
-            console.log('   👩‍⚕️ Nurse: nurseemily / Nurse123');
-            console.log('   🔬 Lab Tech: labtech / Labtech123');
+            console.log('   💰 Accountant: accountant / Accountant123');
+
+            console.log('\n👨‍⚕️ Sample Medical Staff:');
+            console.log('   Dr. John Smith (Cardiology)');
+            console.log('   Dr. Sarah Johnson (Pediatrics)');
+            console.log('   Emily Davis (Nurse)');
+            console.log('   Robert Wilson (Nurse)');
 
             console.log('\n⚡ Health Check:');
             console.log(`   http://localhost:${PORT}/api/health`);
 
             console.log('\n📚 API Documentation:');
             console.log(`   All endpoints available at: http://localhost:${PORT}/api/`);
-            
+
             console.log('='.repeat(60));
         });
 
         // Setup graceful shutdown
-        process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
-        process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+        process.on('SIGTERM', () => gracefulShutdown('SIGTERM', server));
+        process.on('SIGINT', () => gracefulShutdown('SIGINT', server));
 
         return server;
 
@@ -455,9 +430,10 @@ const startServer = async () => {
 };
 
 // Start the application
-let server;
-startServer().then(s => {
-    server = s;
+let serverInstance;
+startServer().then(server => {
+    serverInstance = server;
+    console.log(`✅ Server instance created on port ${PORT}`);
 });
 
-module.exports = { app, server };
+module.exports = { app };

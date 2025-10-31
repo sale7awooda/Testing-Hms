@@ -1,9 +1,7 @@
-// lib/features/appointments/presentation/widgets/appointment_filters_header.dart - REFACTORED
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:hospital_management_client/app/theme.dart';
-import 'package:hospital_management_client/core/models/medical_professionals_model.dart';
 import 'package:hospital_management_client/core/providers/appointment_provider.dart';
 
 class AppointmentFiltersHeader extends ConsumerStatefulWidget {
@@ -16,10 +14,24 @@ class AppointmentFiltersHeader extends ConsumerStatefulWidget {
 }
 
 class _AppointmentFiltersHeaderState extends ConsumerState<AppointmentFiltersHeader> {
+  
+  @override
+  void initState() {
+    super.initState();
+    // Load medical staff when the filter header is initialized
+    // WidgetsBinding.instance.addPostFrameCallback((_) {
+    //   _loadMedicalStaff();
+    // });
+  }
+
+  // void _loadMedicalStaff() {
+  //   ref.read(medicalStaffProvider.notifier).loadMedicalStaff();
+  // }
+
   @override
   Widget build(BuildContext context) {
     final filters = ref.watch(appointmentProvider.select((state) => state.filters));
-    final doctorsAsync = ref.watch(availableDoctorsProvider(null));
+    // final medicalStaffState = ref.watch(medicalStaffProvider);
 
     return Row(
       children: [
@@ -27,23 +39,25 @@ class _AppointmentFiltersHeaderState extends ConsumerState<AppointmentFiltersHea
         _buildStatusFilter(filters.status),
         const SizedBox(width: 12),
         
-        // Doctor filter
-        _buildDoctorFilter(doctorsAsync, filters.doctorId),
+        // Medical Staff filter
+        // _buildMedicalStaffFilter(medicalStaffState, filters.medicalStaffId),
         const SizedBox(width: 12),
         
         // Date filter
         _buildDateFilter(filters.date),
         const SizedBox(width: 12),
         
-        // Payment status filter
-        _buildPaymentStatusFilter(filters.paymentStatus),
-        const SizedBox(width: 12),
-        
         // Reset filters button
         if (filters.hasActiveFilters)
           OutlinedButton(
             onPressed: _resetFilters,
-            child: Text('reset_filters'.tr()),
+            style: OutlinedButton.styleFrom(
+              side: BorderSide(color: AppColors.primary),
+            ),
+            child: Text(
+              'reset_filters'.tr(),
+              style: TextStyle(color: AppColors.primary),
+            ),
           ),
       ],
     );
@@ -52,19 +66,18 @@ class _AppointmentFiltersHeaderState extends ConsumerState<AppointmentFiltersHea
   Widget _buildStatusFilter(String currentStatus) {
     final statusOptions = [
       {'value': '', 'label': 'all_statuses'},
-      {'value': 'pending_payment', 'label': 'pending_payment'},
-      {'value': 'confirmed', 'label': 'confirmed'},
+      {'value': 'pending', 'label': 'pending'},
       {'value': 'scheduled', 'label': 'scheduled'},
-      {'value': 'completed', 'label': 'completed'},
       {'value': 'cancelled', 'label': 'cancelled'},
       {'value': 'refunded', 'label': 'refunded'},
     ];
 
     return Container(
-      width: 200,
+      width: 180,
       decoration: BoxDecoration(
         color: AppColors.white,
         borderRadius: AppBorderRadius.borderRadiusMD,
+        border: Border.all(color: AppColors.grey400),
       ),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<String>(
@@ -72,123 +85,138 @@ class _AppointmentFiltersHeaderState extends ConsumerState<AppointmentFiltersHea
           isExpanded: true,
           hint: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Text('all_statuses'.tr()),
+            child: Text(
+              'all_statuses'.tr(),
+              style: AppTextStyles.body.copyWith(color: AppColors.grey600),
+            ),
           ),
           items: statusOptions.map((status) {
             return DropdownMenuItem(
               value: status['value']!.isEmpty ? null : status['value'],
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Text(status['label']!.tr()),
+                child: Text(
+                  status['label']!.tr(),
+                  style: AppTextStyles.body,
+                ),
               ),
             );
           }).toList(),
           onChanged: (newStatus) => _updateStatusFilter(newStatus),
+          style: AppTextStyles.body,
         ),
       ),
     );
   }
 
-  Widget _buildDoctorFilter(AsyncValue<List<MedicalStaff>> doctorsAsync, int? currentDoctorId) {
-    return Container(
-      width: 220,
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: AppBorderRadius.borderRadiusMD,
-      ),
-      child: doctorsAsync.when(
-        data: (doctors) => DropdownButtonHideUnderline(
-          child: DropdownButton<int?>(
-            value: currentDoctorId,
-            isExpanded: true,
-            hint: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Text('all_doctors'.tr()),
-            ),
-            items: [
-              DropdownMenuItem(
-                value: null,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Text('all_doctors'.tr()),
-                ),
-              ),
-              ...doctors.map((doctor) {
-                return DropdownMenuItem(
-                  value: int.parse(doctor.id),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(doctor.name),
-                        if (doctor.specialization != null && doctor.specialization!.isNotEmpty)
-                          Text(
-                            doctor.specialization!,
-                            style: AppTextStyles.caption.copyWith(color: AppColors.grey600),
-                          ),
-                      ],
-                    ),
-                  ),
-                );
-              }),
-            ],
-            onChanged: (doctorId) => _updateDoctorFilter(doctorId),
-          ),
-        ),
-        loading: () => const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          child: SizedBox(
-            height: 20,
-            width: 20,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
-        ),
-        error: (error, stack) => Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Text('error_loading_doctors'.tr(), style: AppTextStyles.caption),
-        ),
-      ),
-    );
-  }
+  // Widget _buildMedicalStaffFilter(MedicalStaffState medicalStaffState, String? currentStaffId) {
+  //   final staffList = medicalStaffState.medicalStaff;
 
-  Widget _buildPaymentStatusFilter(String currentPaymentStatus) {
-    final paymentOptions = [
-      {'value': '', 'label': 'all_payments'},
-      {'value': 'pending', 'label': 'pending'},
-      {'value': 'paid', 'label': 'paid'},
-      {'value': 'refunded', 'label': 'refunded'},
-    ];
+  //   // If there's an error loading staff, show error state
+  //   if (medicalStaffState.error.isNotEmpty) {
+  //     return Container(
+  //       width: 220,
+  //       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+  //       decoration: BoxDecoration(
+  //         color: AppColors.white,
+  //         borderRadius: AppBorderRadius.borderRadiusMD,
+  //         border: Border.all(color: AppColors.error),
+  //       ),
+  //       child: Row(
+  //         children: [
+  //           Icon(Icons.error_outline, size: 16, color: AppColors.error),
+  //           const SizedBox(width: 8),
+  //           Expanded(
+  //             child: Text(
+  //               'failed_to_load_staff'.tr(),
+  //               style: AppTextStyles.caption.copyWith(color: AppColors.error),
+  //               maxLines: 1,
+  //               overflow: TextOverflow.ellipsis,
+  //             ),
+  //           ),
+  //           IconButton(
+  //             icon: Icon(Icons.refresh, size: 16, color: AppColors.primary),
+  //             onPressed: _loadMedicalStaff,
+  //             padding: EdgeInsets.zero,
+  //             constraints: const BoxConstraints(minWidth: 24),
+  //           ),
+  //         ],
+  //       ),
+  //     );
+  //   }
 
-    return Container(
-      width: 160,
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: AppBorderRadius.borderRadiusMD,
-      ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<String>(
-          value: currentPaymentStatus.isEmpty ? null : currentPaymentStatus,
-          isExpanded: true,
-          hint: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Text('all_payments'.tr()),
-          ),
-          items: paymentOptions.map((status) {
-            return DropdownMenuItem(
-              value: status['value']!.isEmpty ? null : status['value'],
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Text(status['label']!.tr()),
-              ),
-            );
-          }).toList(),
-          onChanged: (newStatus) => _updatePaymentStatusFilter(newStatus),
-        ),
-      ),
-    );
-  }
+  //   return Container(
+  //     width: 220,
+  //     decoration: BoxDecoration(
+  //       color: AppColors.white,
+  //       borderRadius: AppBorderRadius.borderRadiusMD,
+  //       border: Border.all(color: AppColors.grey400),
+  //     ),
+  //     child: medicalStaffState.isLoading
+  //         ? const Padding(
+  //             padding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+  //             child: SizedBox(
+  //               height: 20,
+  //               width: 20,
+  //               child: CircularProgressIndicator(strokeWidth: 2),
+  //             ),
+  //           )
+  //         : DropdownButtonHideUnderline(
+  //             child: DropdownButton<String?>(
+  //               value: currentStaffId,
+  //               isExpanded: true,
+  //               hint: Padding(
+  //                 padding: const EdgeInsets.symmetric(horizontal: 12),
+  //                 child: Text(
+  //                   'all_staff'.tr(),
+  //                   style: AppTextStyles.body.copyWith(color: AppColors.grey600),
+  //                 ),
+  //               ),
+  //               items: [
+  //                 DropdownMenuItem(
+  //                   value: null,
+  //                   child: Padding(
+  //                     padding: const EdgeInsets.symmetric(horizontal: 12),
+  //                     child: Text(
+  //                       'all_staff'.tr(),
+  //                       style: AppTextStyles.body,
+  //                     ),
+  //                   ),
+  //                 ),
+  //                 ...staffList.map((staff) {
+  //                   return DropdownMenuItem(
+  //                     value: staff.id,
+  //                     child: Padding(
+  //                       padding: const EdgeInsets.symmetric(horizontal: 12),
+  //                       child: Column(
+  //                         crossAxisAlignment: CrossAxisAlignment.start,
+  //                         mainAxisSize: MainAxisSize.min,
+  //                         children: [
+  //                           Text(
+  //                             staff.fullName,
+  //                             style: AppTextStyles.body,
+  //                             maxLines: 1,
+  //                             overflow: TextOverflow.ellipsis,
+  //                           ),
+  //                           if (staff.specialization != null && staff.specialization!.isNotEmpty)
+  //                             Text(
+  //                               staff.specialization!,
+  //                               style: AppTextStyles.caption.copyWith(color: AppColors.grey600),
+  //                               maxLines: 1,
+  //                               overflow: TextOverflow.ellipsis,
+  //                             ),
+  //                         ],
+  //                       ),
+  //                     ),
+  //                   );
+  //                 }),
+  //               ],
+  //               onChanged: (staffId) => _updateMedicalStaffFilter(staffId),
+  //               style: AppTextStyles.body,
+  //             ),
+  //           ),
+  //   );
+  // }
 
   Widget _buildDateFilter(String currentDate) {
     return Container(
@@ -196,13 +224,16 @@ class _AppointmentFiltersHeaderState extends ConsumerState<AppointmentFiltersHea
       decoration: BoxDecoration(
         color: AppColors.white,
         borderRadius: AppBorderRadius.borderRadiusMD,
+        border: Border.all(color: AppColors.grey400),
       ),
       child: TextField(
         decoration: InputDecoration(
           hintText: 'select_date'.tr(),
+          hintStyle: AppTextStyles.body.copyWith(color: AppColors.grey600),
           border: InputBorder.none,
-          prefixIcon: const Icon(Icons.calendar_today, size: 20),
+          prefixIcon: Icon(Icons.calendar_today, size: 20, color: AppColors.grey600),
           contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+          isDense: true,
         ),
         onTap: () => _selectDate(),
         controller: TextEditingController(
@@ -211,6 +242,7 @@ class _AppointmentFiltersHeaderState extends ConsumerState<AppointmentFiltersHea
               : _formatDisplayDate(currentDate),
         ),
         readOnly: true,
+        style: AppTextStyles.body,
       ),
     );
   }
@@ -232,30 +264,20 @@ class _AppointmentFiltersHeaderState extends ConsumerState<AppointmentFiltersHea
     ref.read(appointmentProvider.notifier).loadAppointments(
       status: status ?? '',
       date: currentFilters.date,
-      doctorId: currentFilters.doctorId,
-      paymentStatus: currentFilters.paymentStatus,
+      medicalStaffId: currentFilters.medicalStaffId,
     );
+    widget.onFiltersChanged();
   }
 
-  void _updateDoctorFilter(int? doctorId) {
-    final currentFilters = ref.read(appointmentProvider).filters;
-    ref.read(appointmentProvider.notifier).loadAppointments(
-      status: currentFilters.status,
-      date: currentFilters.date,
-      doctorId: doctorId,
-      paymentStatus: currentFilters.paymentStatus,
-    );
-  }
-
-  void _updatePaymentStatusFilter(String? paymentStatus) {
-    final currentFilters = ref.read(appointmentProvider).filters;
-    ref.read(appointmentProvider.notifier).loadAppointments(
-      status: currentFilters.status,
-      date: currentFilters.date,
-      doctorId: currentFilters.doctorId,
-      paymentStatus: paymentStatus ?? '',
-    );
-  }
+  // void _updateMedicalStaffFilter(String? staffId) {
+  //   final currentFilters = ref.read(appointmentProvider).filters;
+  //   ref.read(appointmentProvider.notifier).loadAppointments(
+  //     status: currentFilters.status,
+  //     date: currentFilters.date,
+  //     medicalStaffId: staffId,
+  //   );
+  //   widget.onFiltersChanged();
+  // }
 
   Future<void> _selectDate() async {
     final currentFilters = ref.read(appointmentProvider).filters;
@@ -268,6 +290,23 @@ class _AppointmentFiltersHeaderState extends ConsumerState<AppointmentFiltersHea
       initialDate: initialDate,
       firstDate: DateTime.now().subtract(const Duration(days: 365)),
       lastDate: DateTime.now().add(const Duration(days: 365)),
+      builder: (context, child) {
+        return Theme(
+          data: Theme.of(context).copyWith(
+            colorScheme: ColorScheme.light(
+              primary: AppColors.primary,
+              onPrimary: AppColors.white,
+              onSurface: AppColors.grey800,
+            ),
+            textButtonTheme: TextButtonThemeData(
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.primary,
+              ),
+            ),
+          ),
+          child: child!,
+        );
+      },
     );
 
     if (picked != null) {
@@ -275,13 +314,14 @@ class _AppointmentFiltersHeaderState extends ConsumerState<AppointmentFiltersHea
       ref.read(appointmentProvider.notifier).loadAppointments(
         status: currentFilters.status,
         date: selectedDate,
-        doctorId: currentFilters.doctorId,
-        paymentStatus: currentFilters.paymentStatus,
+        medicalStaffId: currentFilters.medicalStaffId,
       );
+      widget.onFiltersChanged();
     }
   }
 
   void _resetFilters() {
     ref.read(appointmentProvider.notifier).resetFilters();
+    widget.onFiltersChanged();
   }
 }

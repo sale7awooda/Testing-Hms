@@ -1,12 +1,12 @@
 const express = require('express');
 const router = express.Router();
 const paymentController = require('../controllers/paymentController');
-const { authMiddleware } = require('../middleware/auth');
+const { authenticate } = require('../middleware/auth');
 const { checkPermission } = require('../middleware/permissions');
 
 // Request logging middleware
 const requestLogger = (req, res, next) => {
-  console.log('🏥 Payments route accessed:', {
+  console.log('💳 Payments route accessed:', {
     method: req.method,
     path: req.path,
     user: req.user ? {
@@ -20,37 +20,37 @@ const requestLogger = (req, res, next) => {
 
 router.use(requestLogger);
 
-// Route definitions
+// Route definitions - UPDATED MODULE NAME TO 'billing' (since payments are part of billing)
 const routes = [
   {
     path: '/stats',
     method: 'get',
     controller: paymentController.getPaymentStats,
-    permissions: ['payments', 'view']
+    permissions: ['billing', 'view']
   },
   {
     path: '/',
     method: 'post',
     controller: paymentController.processPayment,
-    permissions: ['payments', 'create']
+    permissions: ['billing', 'create']
   },
   {
     path: '/',
     method: 'get',
     controller: paymentController.getPayments,
-    permissions: ['payments', 'view']
+    permissions: ['billing', 'view']
   },
   {
     path: '/:id/receipt',
     method: 'get',
     controller: paymentController.generateReceipt,
-    permissions: ['payments', 'view']
+    permissions: ['billing', 'view']
   }
 ];
 
 // Register routes
 routes.forEach(route => {
-  const middlewares = [authMiddleware];
+  const middlewares = [authenticate];
   
   if (route.permissions) {
     middlewares.push(checkPermission(...route.permissions));

@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hospital_management_client/core/models/appointment_model.dart' hide Pagination;
+import 'package:hospital_management_client/core/models/billing_model.dart';
 import 'package:hospital_management_client/core/models/patients_model.dart';
-import 'package:hospital_management_client/core/providers/patients_provider.dart';
-import '../models/billing_model.dart';
-import '../services/api_service.dart';
+import 'package:hospital_management_client/core/services/api_service.dart';
 
 class BillingProvider extends StateNotifier<BillingState> {
   final Ref ref;
@@ -16,18 +16,33 @@ class BillingProvider extends StateNotifier<BillingState> {
     : _apiService = ApiService(),
       super(BillingState.initial());
 
-  Future<void> loadBills({int page = 1, String status = '', int? patientId}) async {
+  // Load bills with filters
+  Future<void> loadBills({
+    int page = 1,
+    String status = '',
+    int? patientId,
+    String paymentMethod = '',
+    String? dateFrom,
+    String? dateTo,
+  }) async {
     try {
       _cancelPendingRequests();
       
       state = state.copyWith(isLoading: true, error: '');
 
-      final response = await _apiService.get('/bills', params: {
+      final params = <String, dynamic>{
         'page': page,
         'limit': 10,
-        'status': status,
-        'patient_id': patientId,
-      }, cancelToken: _currentRequestToken);
+      };
+
+      if (status.isNotEmpty) params['status'] = status;
+      if (patientId != null) params['patient_id'] = patientId;
+      if (paymentMethod.isNotEmpty) params['payment_method'] = paymentMethod;
+      if (dateFrom != null) params['date_from'] = dateFrom;
+      if (dateTo != null) params['date_to'] = dateTo;
+
+      final response = await _apiService.get('/billing/bills',
+          params: params, cancelToken: _currentRequestToken);
 
       final billsResponse = BillsResponse.fromJson(response.data);
 
@@ -44,23 +59,97 @@ class BillingProvider extends StateNotifier<BillingState> {
       );
     }
   }
+  // Add to billing_provider.dart
+// Manual bill generation for appointments without bills
+Future<ApiResult<Bill>> generateBillFromAppointment(int appointmentId) async {
+  try {
+    final response = await _apiService.post('/billing/generate-from-appointment', {
+      'appointment_id': appointmentId
+    });
+    final bill = Bill.fromJson(response.data['bill']);
+    
+    // Refresh bills list
+    unawaited(loadBills());
+    
+    return ApiResult.success(bill);
+  } catch (e) {
+    return ApiResult.error('Error generating bill: ${e.toString()}');
+  }
+}
 
-  Future<ApiResult<Bill>> createBill(Map<String, dynamic> data) async {
+// Get appointments without bills
+Future<ApiResult<List<Appointment>>> getAppointmentsWithoutBills({
+  int page = 1,
+  String? dateFrom,
+  String? dateTo,
+}) async {
+  try {
+    final params = <String, dynamic>{
+      'page': page,
+      'limit': 20,
+      'has_bill': false, // Get appointments without bills
+    };
+
+    if (dateFrom != null) params['date_from'] = dateFrom;
+    if (dateTo != null) params['date_to'] = dateTo;
+
+    final response = await _apiService.get('/appointments/without-bills', params: params);
+    final appointmentsData = response.data['appointments'] as List? ?? [];
+
+    final appointments = appointmentsData
+        .map<Appointment>((appointmentJson) => Appointment.fromJson(appointmentJson))
+        .toList();
+
+    return ApiResult.success(appointments);
+  } catch (e) {
+    return ApiResult.error('Error loading appointments without bills: ${e.toString()}');
+  }
+}
+
+  // Load insurance claims
+  Future<void> loadInsuranceClaims({
+    int page = 1,
+    String status = '',
+    String? dateFrom,
+    String? dateTo,
+  }) async {
     try {
-      final response = await _apiService.post('/bills', data);
-      final bill = Bill.fromJson(response.data['bill']);
+      _cancelPendingRequests();
       
-      unawaited(loadBills());
-      
-      return ApiResult.success(bill);
+      state = state.copyWith(isLoadingClaims: true, error: '');
+
+      final params = <String, dynamic>{
+        'page': page,
+        'limit': 10,
+      };
+
+      if (status.isNotEmpty) params['status'] = status;
+      if (dateFrom != null) params['date_from'] = dateFrom;
+      if (dateTo != null) params['date_to'] = dateTo;
+
+      final response = await _apiService.get('/billing/insurance-claims',
+          params: params, cancelToken: _currentRequestToken);
+
+      final claimsResponse = InsuranceClaimsResponse.fromJson(response.data);
+
+      state = state.copyWith(
+        insuranceClaims: claimsResponse.claims,
+        claimsPagination: claimsResponse.pagination,
+        isLoadingClaims: false,
+      );
     } catch (e) {
-      return ApiResult.error('Error creating bill: ${e.toString()}');
+      if (_isRequestCancelled(e)) return;
+      state = state.copyWith(
+        isLoadingClaims: false,
+        error: 'Error loading insurance claims: ${e.toString()}',
+      );
     }
   }
 
+  // Get bill details
   Future<ApiResult<Bill>> getBillDetails(int billId) async {
     try {
-      final response = await _apiService.get('/bills/$billId/details');
+      final response = await _apiService.get('/billing/bills/$billId/details');
       final bill = Bill.fromJson(response.data['bill']);
       return ApiResult.success(bill);
     } catch (e) {
@@ -68,24 +157,103 @@ class BillingProvider extends StateNotifier<BillingState> {
     }
   }
 
-  Future<ApiResult<Bill>> updateBillStatus(int billId, String status) async {
+  // Process payment
+  Future<ApiResult<Bill>> processPayment(int billId, Map<String, dynamic> paymentData) async {
     try {
-      final response = await _apiService.put('/bills/$billId/status', {
-        'status': status
-      });
+      final response = await _apiService.post(
+        '/billing/bills/$billId/payment',
+        paymentData
+      );
       final bill = Bill.fromJson(response.data['bill']);
       
+      // Refresh bills list
       unawaited(loadBills());
       
       return ApiResult.success(bill);
     } catch (e) {
-      return ApiResult.error('Error updating bill status: ${e.toString()}');
+      return ApiResult.error('Error processing payment: ${e.toString()}');
     }
   }
 
+  // Process refund
+  Future<ApiResult<Bill>> processRefund(int billId, Map<String, dynamic> refundData) async {
+    try {
+      final response = await _apiService.post(
+        '/billing/bills/$billId/refund',
+        refundData
+      );
+      final bill = Bill.fromJson(response.data['bill']);
+      
+      // Refresh bills list
+      unawaited(loadBills());
+      
+      return ApiResult.success(bill);
+    } catch (e) {
+      return ApiResult.error('Error processing refund: ${e.toString()}');
+    }
+  }
+
+  // Update insurance claim status
+  Future<ApiResult<InsuranceClaim>> updateInsuranceClaim(
+    int claimId, 
+    Map<String, dynamic> updateData
+  ) async {
+    try {
+      final response = await _apiService.put(
+        '/billing/insurance-claims/$claimId',
+        updateData
+      );
+      final claim = InsuranceClaim.fromJson(response.data['claim']);
+      
+      // Refresh claims list
+      unawaited(loadInsuranceClaims());
+      
+      return ApiResult.success(claim);
+    } catch (e) {
+      return ApiResult.error('Error updating insurance claim: ${e.toString()}');
+    }
+  }
+// Add to billing_provider.dart
+
+// Generate report
+Future<ApiResult<String>> generateReport({
+  required String reportType,
+  required DateTime startDate,
+  required DateTime endDate,
+  String format = 'pdf',
+  bool includeDetails = true,
+}) async {
+  try {
+    final response = await _apiService.post('/billing/reports/generate', {
+      'report_type': reportType,
+      'start_date': startDate.toIso8601String().split('T')[0],
+      'end_date': endDate.toIso8601String().split('T')[0],
+      'format': format,
+      'include_details': includeDetails,
+    });
+
+    return ApiResult.success(response.data['report_url']);
+  } catch (e) {
+    return ApiResult.error('Error generating report: ${e.toString()}');
+  }
+}
+
+// Get report history
+Future<ApiResult<List<ReportHistory>>> getReportHistory() async {
+  try {
+    final response = await _apiService.get('/billing/reports/history');
+    final history = (response.data['reports'] as List)
+        .map((report) => ReportHistory.fromJson(report))
+        .toList();
+    return ApiResult.success(history);
+  } catch (e) {
+    return ApiResult.error('Error loading report history: ${e.toString()}');
+  }
+}
+  // Load billing statistics
   Future<ApiResult<BillingStats>> loadBillingStats() async {
     try {
-      final response = await _apiService.get('/bills/stats');
+      final response = await _apiService.get('/billing/stats');
       final stats = BillingStats.fromJson(response.data);
       return ApiResult.success(stats);
     } catch (e) {
@@ -111,33 +279,47 @@ class BillingProvider extends StateNotifier<BillingState> {
 
 class BillingState {
   final List<Bill> bills;
+  final List<InsuranceClaim> insuranceClaims;
   final Pagination? pagination;
+  final Pagination? claimsPagination;
   final bool isLoading;
+  final bool isLoadingClaims;
   final String error;
 
   const BillingState({
     required this.bills,
+    required this.insuranceClaims,
     this.pagination,
+    this.claimsPagination,
     required this.isLoading,
+    required this.isLoadingClaims,
     required this.error,
   });
 
   factory BillingState.initial() => const BillingState(
     bills: [],
+    insuranceClaims: [],
     isLoading: false,
+    isLoadingClaims: false,
     error: '',
   );
 
   BillingState copyWith({
     List<Bill>? bills,
+    List<InsuranceClaim>? insuranceClaims,
     Pagination? pagination,
+    Pagination? claimsPagination,
     bool? isLoading,
+    bool? isLoadingClaims,
     String? error,
   }) {
     return BillingState(
       bills: bills ?? this.bills,
+      insuranceClaims: insuranceClaims ?? this.insuranceClaims,
       pagination: pagination ?? this.pagination,
+      claimsPagination: claimsPagination ?? this.claimsPagination,
       isLoading: isLoading ?? this.isLoading,
+      isLoadingClaims: isLoadingClaims ?? this.isLoadingClaims,
       error: error ?? this.error,
     );
   }
@@ -155,3 +337,17 @@ final billingStatsProvider = FutureProvider<BillingStats>((ref) async {
     throw Exception(result.error);
   }
 });
+
+class ApiResult<T> {
+  final T? data;
+  final String error;
+  final bool isSuccess;
+
+  ApiResult.success(this.data)
+      : error = '',
+        isSuccess = true;
+
+  ApiResult.error(this.error)
+      : data = null,
+        isSuccess = false;
+}

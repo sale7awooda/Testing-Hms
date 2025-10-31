@@ -1,70 +1,22 @@
 const express = require('express');
 const router = express.Router();
 const billingController = require('../controllers/billingController');
-const { authMiddleware } = require('../middleware/auth');
-const { checkPermission } = require('../middleware/permissions');
+const { authenticate, authorize } = require('../middleware/auth');
 
-// Request logging middleware
-const requestLogger = (req, res, next) => {
-  console.log('🏥 Billing route accessed:', {
-    method: req.method,
-    path: req.path,
-    user: req.user ? {
-      id: req.user.id,
-      username: req.user.username,
-      role: req.user.role
-    } : 'No user'
-  });
-  next();
-};
+// All routes require authentication
+router.use(authenticate);
 
-router.use(requestLogger);
+// Bills routes
+router.get('/bills', billingController.getBills);
+router.get('/bills/:id/details', billingController.getBillDetails);
+router.post('/bills/:id/payment', billingController.processPayment);
+router.post('/bills/:id/refund', authorize(['accountant', 'admin']), billingController.processRefund);
 
-// Route definitions
-const routes = [
-  {
-    path: '/stats',
-    method: 'get',
-    controller: billingController.getBillingStats,
-    permissions: ['billing', 'view']
-  },
-  {
-    path: '/',
-    method: 'post',
-    controller: billingController.createBill,
-    permissions: ['billing', 'create']
-  },
-  {
-    path: '/',
-    method: 'get',
-    controller: billingController.getBills,
-    permissions: ['billing', 'view']
-  },
-  {
-    path: '/:id/details',
-    method: 'get',
-    controller: billingController.getBillDetails,
-    permissions: ['billing', 'view']
-  },
-  {
-    path: '/:id/status',
-    method: 'put',
-    controller: billingController.updateBillStatus,
-    permissions: ['billing', 'edit']
-  }
-];
+// Insurance claims routes
+router.get('/insurance-claims', billingController.getInsuranceClaims);
+router.put('/insurance-claims/:id', billingController.updateInsuranceClaim);
 
-// Register routes
-routes.forEach(route => {
-  const middlewares = [authMiddleware];
-  
-  if (route.permissions) {
-    middlewares.push(checkPermission(...route.permissions));
-  }
-  
-  middlewares.push(route.controller);
-  
-  router[route.method](route.path, ...middlewares);
-});
+// Statistics
+router.get('/stats', billingController.getBillingStats);
 
 module.exports = router;

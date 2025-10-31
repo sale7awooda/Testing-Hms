@@ -1,12 +1,12 @@
 const express = require('express');
 const router = express.Router();
 const operationController = require('../controllers/operationController');
-const { authMiddleware } = require('../middleware/auth');
+const { authenticate } = require('../middleware/auth');
 const { checkPermission } = require('../middleware/permissions');
 
 // Request logging middleware
 const requestLogger = (req, res, next) => {
-  console.log('🏥 Operations route accessed:', {
+  console.log('🔪 Operations route accessed:', {
     method: req.method,
     path: req.path,
     user: req.user ? {
@@ -20,7 +20,7 @@ const requestLogger = (req, res, next) => {
 
 router.use(requestLogger);
 
-// Route definitions
+// Route definitions - UPDATED MODULE NAME TO 'operations'
 const routes = [
   {
     path: '/stats',
@@ -50,14 +50,14 @@ const routes = [
 
 // Register routes
 routes.forEach(route => {
-  const middlewares = [authMiddleware];
-  
+  const middlewares = [authenticate];
+
   if (route.permissions) {
     middlewares.push(checkPermission(...route.permissions));
   }
-  
+
   middlewares.push(route.controller);
-  
+
   router[route.method](route.path, ...middlewares);
 });
 
