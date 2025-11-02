@@ -414,130 +414,90 @@ class _AppointmentFormDialogState extends ConsumerState<AppointmentFormDialog> {
     return true;
   }
 
-  // Future<void> _submitForm() async {
-  //   if (!_formKey.currentState!.validate()) return;
+  Future<void> _submitForm() async {
+    if (!_formKey.currentState!.validate()) return;
 
-  //   if (!_validateForm()) return;
+    if (!_validateForm()) return;
 
-  //   // Prepare appointment data
-  //   final appointmentData = {
-  //     if (widget.appointment != null) 'id': widget.appointment!.id,
-  //     'patient_id': _selectedPatient!.id,
-  //     'medical_staff_id': _selectedStaff!.id,
-  //     'appointment_date': _selectedDate!.toIso8601String().split('T')[0],
-  //     'appointment_time':
-  //         '${_selectedTime!.hour.toString().padLeft(2, '0')}:${_selectedTime!.minute.toString().padLeft(2, '0')}',
-  //     'type': _selectedType,
-  //     'service_type': _selectedServiceType,
-  //     'reason': _reason,
-  //     'is_emergency': _isEmergencyOnly ? _isEmergency : false,
-  //   };
+    // Prepare appointment data - REMOVED BILLING-RELATED FIELDS
+    final appointmentData = {
+      if (widget.appointment != null) 'id': widget.appointment!.id,
+      'patient_id': _selectedPatient!.id,
+      'medical_staff_id': _selectedStaff!.id,
+      'appointment_date': _selectedDate!.toIso8601String().split('T')[0],
+      'appointment_time':
+          '${_selectedTime!.hour.toString().padLeft(2, '0')}:${_selectedTime!.minute.toString().padLeft(2, '0')}',
+      'type': _selectedType,
+      'service_type': _selectedServiceType,
+      'reason': _reason,
+      'is_emergency': _isEmergencyOnly ? _isEmergency : false,
+      // Note: service_fee is now calculated on the backend based on staff/service type
+    };
 
-  //   debugPrint('📦 Sending appointment data: $appointmentData');
+    debugPrint('📦 Sending appointment data: $appointmentData');
 
-  //   SmartDialog.showLoading(
-  //     msg: widget.appointment == null
-  //         ? 'creating_appointment'.tr()
-  //         : 'updating_appointment'.tr(),
+    SmartDialog.showLoading(
+      msg: widget.appointment == null
+          ? 'creating_appointment'.tr()
+          : 'updating_appointment'.tr(),
+    );
+
+    try {
+      final result = widget.appointment == null
+          ? await ref
+              .read(appointmentProvider.notifier)
+              .createAppointment(appointmentData)
+          : await ref.read(appointmentProvider.notifier).updateAppointment(
+              int.parse(widget.appointment!.id), appointmentData);
+
+      SmartDialog.dismiss();
+
+      if (result.isSuccess && mounted) {
+        SmartDialog.showToast(
+          widget.appointment == null
+              ? 'appointment_created_successfully'.tr() // UPDATED MESSAGE
+              : 'appointment_updated_successfully'.tr(),
+        );
+        Navigator.of(context).pop(true);
+      } else {
+        SmartDialog.showToast(result.error);
+      }
+    } catch (e) {
+      SmartDialog.dismiss();
+      SmartDialog.showToast(
+        widget.appointment == null
+            ? 'error_creating_appointment'.tr()
+            : 'error_updating_appointment'.tr(),
+      );
+    }
+  }
+
+  // ADDED: Date and time selection methods
+  // Future<void> _selectDate() async {
+  //   final DateTime? picked = await showDatePicker(
+  //     context: context,
+  //     initialDate: _selectedDate ?? DateTime.now(),
+  //     firstDate: DateTime.now(),
+  //     lastDate: DateTime.now().add(const Duration(days: 365)),
   //   );
-
-  //   try {
-  //     final result = widget.appointment == null
-  //         ? await ref
-  //             .read(appointmentProvider.notifier)
-  //             .createAppointment(appointmentData)
-  //         : await ref.read(appointmentProvider.notifier).updateAppointment(
-  //             int.parse(widget.appointment!.id), appointmentData);
-
-  //     SmartDialog.dismiss();
-
-  //     if (result.isSuccess && mounted) {
-  //       SmartDialog.showToast(
-  //         widget.appointment == null
-  //             ? 'appointment_created_pending'.tr()
-  //             : 'appointment_updated_successfully'.tr(),
-  //       );
-  //       Navigator.of(context).pop(true);
-  //     } else {
-  //       SmartDialog.showToast(result.error);
-  //     }
-  //   } catch (e) {
-  //     SmartDialog.dismiss();
-  //     SmartDialog.showToast(
-  //       widget.appointment == null
-  //           ? 'error_creating_appointment'.tr()
-  //           : 'error_updating_appointment'.tr(),
-  //     );
+  //   if (picked != null && picked != _selectedDate) {
+  //     setState(() {
+  //       _selectedDate = picked;
+  //     });
   //   }
   // }
 
-// Updated _submitForm method in AppointmentFormDialog
-void _submitForm() async {
-  if (!_formKey.currentState!.validate()) return;
-
-  if (!_validateForm()) return;
-
-  // Prepare appointment data with service fee
-  final appointmentData = {
-    if (widget.appointment != null) 'id': widget.appointment!.id,
-    'patient_id': _selectedPatient!.id,
-    'medical_staff_id': _selectedStaff!.id,
-    'appointment_date': _selectedDate!.toIso8601String().split('T')[0],
-    'appointment_time':
-        '${_selectedTime!.hour.toString().padLeft(2, '0')}:${_selectedTime!.minute.toString().padLeft(2, '0')}',
-    'type': _selectedType,
-    'service_type': _selectedServiceType,
-    'reason': _reason,
-    'is_emergency': _isEmergencyOnly ? _isEmergency : false,
-    'service_fee': _selectedServiceFee, // Include service fee for billing
-  };
-
-  debugPrint('📦 Sending appointment data: $appointmentData');
-
-  SmartDialog.showLoading(
-    msg: widget.appointment == null
-        ? 'creating_appointment'.tr()
-        : 'updating_appointment'.tr(),
-  );
-
-  try {
-    final result = widget.appointment == null
-        ? await ref
-            .read(appointmentProvider.notifier)
-            .createAppointment(appointmentData)
-        : await ref.read(appointmentProvider.notifier).updateAppointment(
-            int.parse(widget.appointment!.id), appointmentData);
-
-    SmartDialog.dismiss();
-
-    if (result.isSuccess && mounted) {
-      final creationResult = result.data!;
-      
-      // Show appropriate message based on billing status
-      if (creationResult.billGenerated) {
-        SmartDialog.showToast('appointment_created_bill_generated'.tr());
-      } else if (creationResult.requiresManualBilling) {
-        SmartDialog.showToast(
-          'appointment_created_manual_billing_required'.tr(),
-          displayTime: const Duration(seconds: 4),
-        );
-      } else {
-        SmartDialog.showToast('appointment_created_pending'.tr());
-      }
-      
-      Navigator.of(context).pop(true);
-    } else {
-      SmartDialog.showToast(result.error);
-    }
-  } catch (e) {
-    SmartDialog.dismiss();
-    SmartDialog.showToast(
-      widget.appointment == null
-          ? 'error_creating_appointment'.tr()
-          : 'error_updating_appointment'.tr(),
-    );
-  }
-}
+  // Future<void> _selectTime() async {
+  //   final TimeOfDay? picked = await showTimePicker(
+  //     context: context,
+  //     initialTime: _selectedTime ?? TimeOfDay.now(),
+  //   );
+  //   if (picked != null && picked != _selectedTime) {
+  //     setState(() {
+  //       _selectedTime = picked;
+  //     });
+  //   }
+  // }
 
   List<Map<String, dynamic>> _getAppointmentTypes() {
     if (_isEmergencyOnly) {
@@ -570,13 +530,13 @@ void _submitForm() async {
           'icon': Icons.medical_services,
           'color': AppColors.info
         },
-        {
-          'value': 'checkup',
-          'label': 'check_up',
-          'fee': 0.0,
-          'icon': Icons.health_and_safety,
-          'color': AppColors.success
-        },
+        // {
+        //   'value': 'checkup',
+        //   'label': 'check_up',
+        //   'fee': 0.0,
+        //   'icon': Icons.health_and_safety,
+        //   'color': AppColors.success
+        // },
         {
           'value': 'follow_up',
           'label': 'follow_up',
@@ -672,8 +632,9 @@ void _submitForm() async {
       ),
       child: Container(
         width: 850,
-        constraints: const BoxConstraints(maxHeight: 800),
+        constraints: const BoxConstraints(maxHeight: 700),
         padding: const EdgeInsets.all(24),
+        // alignment: Alignment.center,
         child: Form(
           key: _formKey,
           child: Column(
@@ -698,6 +659,10 @@ void _submitForm() async {
                         const SizedBox(height: 15),
                       ],
 
+                      // ADDED: Date and Time Selection
+                      // _buildDateTimeSelection(),
+                      // const SizedBox(height: 15),
+
                       if (isNurseService) _buildNurseServiceSelection(),
                       if (isNurseService) const SizedBox(height: 15),
                       _buildStaffSelection(staffTypeName),
@@ -717,6 +682,83 @@ void _submitForm() async {
       ),
     );
   }
+
+  // ADDED: Date and Time Selection Widget
+  // Widget _buildDateTimeSelection() {
+  //   return Row(
+  //     children: [
+  //       Expanded(
+  //         child: Column(
+  //           crossAxisAlignment: CrossAxisAlignment.start,
+  //           children: [
+  //             Text(
+  //               'date'.tr(),
+  //               style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w600),
+  //             ),
+  //             const SizedBox(height: 8),
+  //             OutlinedButton(
+  //               onPressed: _selectDate,
+  //               style: OutlinedButton.styleFrom(
+  //                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+  //                 shape: RoundedRectangleBorder(
+  //                   borderRadius: AppBorderRadius.borderRadiusMD,
+  //                 ),
+  //               ),
+  //               child: Row(
+  //                 mainAxisSize: MainAxisSize.min,
+  //                 children: [
+  //                   Icon(Icons.calendar_today, size: 20, color: AppColors.primary),
+  //                   const SizedBox(width: 8),
+  //                   Text(
+  //                     _selectedDate != null
+  //                         ? '${_selectedDate!.day}/${_selectedDate!.month}/${_selectedDate!.year}'
+  //                         : 'select_date'.tr(),
+  //                     style: AppTextStyles.body,
+  //                   ),
+  //                 ],
+  //               ),
+  //             ),
+  //           ],
+  //         ),
+  //       ),
+  //       const SizedBox(width: 16),
+  //       Expanded(
+  //         child: Column(
+  //           crossAxisAlignment: CrossAxisAlignment.start,
+  //           children: [
+  //             Text(
+  //               'time'.tr(),
+  //               style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w600),
+  //             ),
+  //             const SizedBox(height: 8),
+  //             OutlinedButton(
+  //               onPressed: _selectTime,
+  //               style: OutlinedButton.styleFrom(
+  //                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+  //                 shape: RoundedRectangleBorder(
+  //                   borderRadius: AppBorderRadius.borderRadiusMD,
+  //                 ),
+  //               ),
+  //               child: Row(
+  //                 mainAxisSize: MainAxisSize.min,
+  //                 children: [
+  //                   Icon(Icons.access_time, size: 20, color: AppColors.primary),
+  //                   const SizedBox(width: 8),
+  //                   Text(
+  //                     _selectedTime != null
+  //                         ? _selectedTime!.format(context)
+  //                         : 'select_time'.tr(),
+  //                     style: AppTextStyles.body,
+  //                   ),
+  //                 ],
+  //               ),
+  //             ),
+  //           ],
+  //         ),
+  //       ),
+  //     ],
+  //   );
+  // }
 
   Widget _buildServiceFeeDisplay() {
     if (_selectedServiceFee <= 0) return const SizedBox();
@@ -738,7 +780,7 @@ void _submitForm() async {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'service_fee'.tr(),
+                  'estimated_service_fee'.tr(), // UPDATED LABEL
                   style: AppTextStyles.bodySmall.copyWith(
                     color: AppColors.grey600,
                     fontWeight: FontWeight.w500,

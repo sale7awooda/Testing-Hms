@@ -1,4 +1,4 @@
-// config/database.js - UPDATED WITH COMPREHENSIVE BILLING SYSTEM
+// config/database.js - UPDATED WITH SEPARATED APPOINTMENT AND BILLING
 const sqlite3 = require('sqlite3').verbose();
 const path = require('path');
 const bcrypt = require('bcrypt');
@@ -198,7 +198,7 @@ const initDatabase = async () => {
     `);
     console.log('✅ Nurse Services table created');
 
-    // Appointments table with service_type field - UPDATED
+    // Appointments table - SEPARATED FROM BILLING
     await runQuery(`
       CREATE TABLE IF NOT EXISTS appointments (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -211,9 +211,9 @@ const initDatabase = async () => {
         reason TEXT,
         notes TEXT,
         is_emergency BOOLEAN DEFAULT 0,
-        status TEXT CHECK(status IN ('pending', 'scheduled', 'cancelled', 'refunded')) DEFAULT 'pending',
-        created_by_id INTEGER NOT NULL,
+        status TEXT CHECK(status IN ('pending', 'scheduled', 'cancelled', 'completed')) DEFAULT 'pending',
         service_fee REAL DEFAULT 0,
+        created_by_id INTEGER NOT NULL,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         updated_at DATETIME,
         FOREIGN KEY (patient_id) REFERENCES patients(id),
@@ -221,6 +221,8 @@ const initDatabase = async () => {
         FOREIGN KEY (created_by_id) REFERENCES users(id)
       )
     `);
+    await runQuery(`CREATE INDEX IF NOT EXISTS idx_appointment_date ON appointments(appointment_date)`);
+    await runQuery(`CREATE INDEX IF NOT EXISTS idx_appointment_status ON appointments(status)`);
     console.log('✅ Appointments table created');
 
     // Patient History table
@@ -242,122 +244,123 @@ const initDatabase = async () => {
     `);
     console.log('✅ Patient History table created');
 
-    // Add to your existing database.js after the billing table
-    // Enhanced Billing table with comprehensive fields
+    // Enhanced Billing table - SEPARATED FROM APPOINTMENTS
     await runQuery(`
-  CREATE TABLE IF NOT EXISTS billing (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    patient_id INTEGER NOT NULL,
-    appointment_id INTEGER,
-    bill_number TEXT UNIQUE NOT NULL,
-    bill_date DATETIME DEFAULT CURRENT_TIMESTAMP,
-    due_date DATETIME,
-    total_amount REAL NOT NULL,
-    discount_amount REAL DEFAULT 0,
-    final_amount REAL NOT NULL,
-    paid_amount REAL DEFAULT 0,
-    balance_amount REAL GENERATED ALWAYS AS (final_amount - paid_amount) VIRTUAL,
-    payment_status TEXT CHECK(payment_status IN ('pending', 'partial', 'paid', 'overdue', 'refunded', 'cancelled')) DEFAULT 'pending',
-    payment_date DATETIME,
-    payment_method TEXT CHECK(payment_method IN ('cash', 'card', 'mobile_banking', 'insurance', 'online')) DEFAULT 'cash',
-    payment_reference TEXT,
-    bank_name TEXT,
-    transaction_id TEXT,
-    transaction_date DATETIME,
-    insurance_claim_number TEXT,
-    insurance_claim_status TEXT CHECK(insurance_claim_status IN ('pending', 'submitted', 'approved', 'rejected', 'paid', 'claimed')) DEFAULT 'pending',
-    insurance_paid_amount REAL DEFAULT 0,
-    insurance_notes TEXT,
-    refund_amount REAL DEFAULT 0,
-    refund_reason TEXT,
-    refund_date DATETIME,
-    refunded_by_id INTEGER,
-    created_by_id INTEGER NOT NULL,
-    notes TEXT,
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (patient_id) REFERENCES patients(id),
-    FOREIGN KEY (appointment_id) REFERENCES appointments(id),
-    FOREIGN KEY (created_by_id) REFERENCES users(id),
-    FOREIGN KEY (refunded_by_id) REFERENCES users(id)
-  )
-`);
-    // Add index for better performance
+      CREATE TABLE IF NOT EXISTS billing (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        patient_id INTEGER NOT NULL,
+        appointment_id INTEGER,
+        bill_number TEXT UNIQUE NOT NULL,
+        bill_date DATETIME DEFAULT CURRENT_TIMESTAMP,
+        due_date DATETIME,
+        total_amount REAL NOT NULL,
+        discount_amount REAL DEFAULT 0,
+        final_amount REAL NOT NULL,
+        paid_amount REAL DEFAULT 0,
+        balance_amount REAL GENERATED ALWAYS AS (final_amount - paid_amount) VIRTUAL,
+        payment_status TEXT CHECK(payment_status IN ('pending', 'partial', 'paid', 'overdue', 'refunded', 'cancelled')) DEFAULT 'pending',
+        payment_date DATETIME,
+        payment_method TEXT CHECK(payment_method IN ('cash', 'card', 'mobile_banking', 'insurance', 'online')) DEFAULT 'cash',
+        payment_reference TEXT,
+        bank_name TEXT,
+        transaction_id TEXT,
+        transaction_date DATETIME,
+        insurance_claim_number TEXT,
+        insurance_claim_status TEXT CHECK(insurance_claim_status IN ('pending', 'submitted', 'approved', 'rejected', 'paid', 'claimed')) DEFAULT 'pending',
+        insurance_paid_amount REAL DEFAULT 0,
+        insurance_notes TEXT,
+        refund_amount REAL DEFAULT 0,
+        refund_reason TEXT,
+        refund_date DATETIME,
+        refunded_by_id INTEGER,
+        created_by_id INTEGER NOT NULL,
+        notes TEXT,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (patient_id) REFERENCES patients(id),
+        FOREIGN KEY (appointment_id) REFERENCES appointments(id),
+        FOREIGN KEY (created_by_id) REFERENCES users(id),
+        FOREIGN KEY (refunded_by_id) REFERENCES users(id)
+      )
+    `);
     await runQuery(`CREATE INDEX IF NOT EXISTS idx_billing_appointment_id ON billing(appointment_id)`);
+    await runQuery(`CREATE INDEX IF NOT EXISTS idx_billing_payment_status ON billing(payment_status)`);
+    console.log('✅ Billing table created');
     
     // Billing items table
     await runQuery(`
-  CREATE TABLE IF NOT EXISTS billing_items (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    billing_id INTEGER NOT NULL,
-    service_type TEXT NOT NULL,
-    service_id INTEGER,
-    service_name TEXT NOT NULL,
-    description TEXT,
-    quantity REAL NOT NULL DEFAULT 1,
-    unit_price REAL NOT NULL,
-    total_price REAL NOT NULL,
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (billing_id) REFERENCES billing(id) ON DELETE CASCADE
-  )
-`);
+      CREATE TABLE IF NOT EXISTS billing_items (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        billing_id INTEGER NOT NULL,
+        service_type TEXT NOT NULL,
+        service_id INTEGER,
+        service_name TEXT NOT NULL,
+        description TEXT,
+        quantity REAL NOT NULL DEFAULT 1,
+        unit_price REAL NOT NULL,
+        total_price REAL NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (billing_id) REFERENCES billing(id) ON DELETE CASCADE
+      )
+    `);
 
     // Payment transactions table
     await runQuery(`
-  CREATE TABLE IF NOT EXISTS payment_transactions (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    billing_id INTEGER NOT NULL,
-    amount REAL NOT NULL,
-    payment_method TEXT CHECK(payment_method IN ('cash', 'card', 'mobile_banking', 'insurance', 'online')) NOT NULL,
-    bank_name TEXT,
-    transaction_id TEXT,
-    reference_number TEXT,
-    transaction_date DATETIME,
-    notes TEXT,
-    created_by_id INTEGER NOT NULL,
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (billing_id) REFERENCES billing(id) ON DELETE CASCADE,
-    FOREIGN KEY (created_by_id) REFERENCES users(id)
-  )
-`);
+      CREATE TABLE IF NOT EXISTS payment_transactions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        billing_id INTEGER NOT NULL,
+        amount REAL NOT NULL,
+        payment_method TEXT CHECK(payment_method IN ('cash', 'card', 'mobile_banking', 'insurance', 'online')) NOT NULL,
+        bank_name TEXT,
+        transaction_id TEXT,
+        reference_number TEXT,
+        transaction_date DATETIME,
+        notes TEXT,
+        created_by_id INTEGER NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (billing_id) REFERENCES billing(id) ON DELETE CASCADE,
+        FOREIGN KEY (created_by_id) REFERENCES users(id)
+      )
+    `);
 
     // Refund transactions table
     await runQuery(`
-  CREATE TABLE IF NOT EXISTS refund_transactions (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    billing_id INTEGER NOT NULL,
-    amount REAL NOT NULL,
-    refund_method TEXT CHECK(refund_method IN ('cash', 'bank_transfer', 'card_refund')) NOT NULL,
-    reference_number TEXT,
-    reason TEXT NOT NULL,
-    notes TEXT,
-    processed_by_id INTEGER NOT NULL,
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (billing_id) REFERENCES billing(id) ON DELETE CASCADE,
-    FOREIGN KEY (processed_by_id) REFERENCES users(id)
-  )
-`);
+      CREATE TABLE IF NOT EXISTS refund_transactions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        billing_id INTEGER NOT NULL,
+        amount REAL NOT NULL,
+        refund_method TEXT CHECK(refund_method IN ('cash', 'bank_transfer', 'card_refund')) NOT NULL,
+        reference_number TEXT,
+        reason TEXT NOT NULL,
+        notes TEXT,
+        processed_by_id INTEGER NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (billing_id) REFERENCES billing(id) ON DELETE CASCADE,
+        FOREIGN KEY (processed_by_id) REFERENCES users(id)
+      )
+    `);
 
     // Insurance claims tracking table
     await runQuery(`
-  CREATE TABLE IF NOT EXISTS insurance_claims (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    billing_id INTEGER NOT NULL,
-    claim_number TEXT UNIQUE NOT NULL,
-    insurance_company TEXT NOT NULL,
-    policy_number TEXT,
-    claimed_amount REAL NOT NULL,
-    approved_amount REAL DEFAULT 0,
-    status TEXT CHECK(status IN ('pending', 'submitted', 'approved', 'rejected', 'paid')) DEFAULT 'pending',
-    submission_date DATETIME,
-    approval_date DATETIME,
-    payment_date DATETIME,
-    notes TEXT,
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (billing_id) REFERENCES billing(id) ON DELETE CASCADE
-  )
-`);
+      CREATE TABLE IF NOT EXISTS insurance_claims (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        billing_id INTEGER NOT NULL,
+        claim_number TEXT UNIQUE NOT NULL,
+        insurance_company TEXT NOT NULL,
+        policy_number TEXT,
+        claimed_amount REAL NOT NULL,
+        approved_amount REAL DEFAULT 0,
+        status TEXT CHECK(status IN ('pending', 'submitted', 'approved', 'rejected', 'paid')) DEFAULT 'pending',
+        submission_date DATETIME,
+        approval_date DATETIME,
+        payment_date DATETIME,
+        notes TEXT,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (billing_id) REFERENCES billing(id) ON DELETE CASCADE
+      )
+    `);
+
     // Nurse services log table for tracking nurse service appointments
     await runQuery(`
       CREATE TABLE IF NOT EXISTS nurse_services_log (
@@ -529,7 +532,7 @@ const insertDefaultData = async () => {
       }
     }
 
-    // Insert role permissions - UPDATED WITH BILLING PERMISSIONS
+    // Insert role permissions - UPDATED WITH SEPARATED PERMISSIONS
     console.log('🔐 Checking role permissions...');
     const permissions = {
       admin: {
@@ -551,7 +554,7 @@ const insertDefaultData = async () => {
         rooms: { view: true, create: false, edit: false, delete: false },
         operations: { view: true, create: false, edit: false, delete: false },
         laboratory: { view: true, create: true, edit: true, delete: false },
-        billing: { view: true, create: true, edit: false, delete: false },
+        billing: { view: true, create: false, edit: false, delete: false },
         hr: { view: false, create: false, edit: false, delete: false },
         reports: { view: true, create: false, edit: false, delete: false },
         settings: { view: false, create: false, edit: false, delete: false }
@@ -759,7 +762,7 @@ const insertDefaultData = async () => {
           taxRate: 0.0,
           currency: 'SDG',
           paymentMethods: ['cash', 'banking', 'insurance', 'online'],
-          autoGenerateBills: true,
+          autoGenerateBills: false, // Changed to false for separation
           dueDays: 7
         },
         labSettings: {
@@ -855,79 +858,6 @@ const insertDefaultData = async () => {
       }
     }
 
-    // Create sample bills for testing
-    // console.log('💰 Creating sample bills...');
-    // const sampleBills = [
-    //   {
-    //     patient_id: 1,
-    //     bill_number: `BILL-${Date.now()}-001`,
-    //     bill_date: new Date().toISOString().split('T')[0],
-    //     due_date: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
-    //     total_amount: 150.00,
-    //     discount_amount: 0,
-    //     final_amount: 150.00,
-    //     payment_status: 'pending',
-    //     payment_method: 'insurance',
-    //     insurance_claim_number: 'ICN001',
-    //     created_by_id: 1
-    //   },
-    //   {
-    //     patient_id: 2,
-    //     bill_number: `BILL-${Date.now()}-002`,
-    //     bill_date: new Date().toISOString().split('T')[0],
-    //     due_date: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
-    //     total_amount: 75.00,
-    //     discount_amount: 5.00,
-    //     final_amount: 70.00,
-    //     payment_status: 'partial',
-    //     paid_amount: 30.00,
-    //     payment_method: 'cash',
-    //     created_by_id: 1
-    //   },
-    //   {
-    //     patient_id: 3,
-    //     bill_number: `BILL-${Date.now()}-003`,
-    //     bill_date: new Date().toISOString().split('T')[0],
-    //     due_date: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
-    //     total_amount: 200.00,
-    //     discount_amount: 0,
-    //     final_amount: 200.00,
-    //     payment_status: 'paid',
-    //     paid_amount: 200.00,
-    //     payment_method: 'banking',
-    //     payment_date: new Date().toISOString(),
-    //     created_by_id: 1
-    //   }
-    // ];
-
-    // for (const bill of sampleBills) {
-    //   const existingBill = await getOne('SELECT id FROM billing WHERE bill_number = ?', [bill.bill_number]);
-    //   if (!existingBill) {
-    //     const billResult = await runQuery(
-    //       `INSERT INTO billing (
-    //         patient_id, bill_number, bill_date, due_date, total_amount,
-    //         discount_amount, final_amount, paid_amount, payment_status,
-    //         payment_method, insurance_claim_number, payment_date, created_by_id
-    //       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    //       [
-    //         bill.patient_id, bill.bill_number, bill.bill_date, bill.due_date, bill.total_amount,
-    //         bill.discount_amount, bill.final_amount, bill.paid_amount || 0, bill.payment_status,
-    //         bill.payment_method, bill.insurance_claim_number, bill.payment_date, bill.created_by_id
-    //       ]
-    //     );
-
-    //     // Add sample bill items
-    //     if (billResult.lastID) {
-    //       await runQuery(
-    //         `INSERT INTO billing_items (billing_id, service_type, service_name, description, quantity, unit_price, total_price)
-    //          VALUES (?, 'consultation', 'Doctor Consultation', 'Medical consultation fee', 1, ?, ?)`,
-    //         [billResult.lastID, bill.total_amount, bill.total_amount]
-    //       );
-    //     }
-    //     console.log(`✅ Created sample bill: ${bill.bill_number}`);
-    //   }
-    // }
-
     console.log('🎉 Default data check completed successfully');
 
     // Show comprehensive summary
@@ -936,8 +866,8 @@ const insertDefaultData = async () => {
     const medicalStaffCount = await getQuery('SELECT COUNT(*) as count FROM medical_staff');
     const patientCount = await getQuery('SELECT COUNT(*) as count FROM patients');
     const nurseServicesCount = await getQuery('SELECT COUNT(*) as count FROM nurse_services');
+    const appointmentCount = await getQuery('SELECT COUNT(*) as count FROM appointments');
     const billCount = await getQuery('SELECT COUNT(*) as count FROM billing');
-    const billingItemsCount = await getQuery('SELECT COUNT(*) as count FROM billing_items');
 
     console.log('\n📊 Database Summary:');
     console.log(`   Departments: ${deptCount[0].count}`);
@@ -945,30 +875,19 @@ const insertDefaultData = async () => {
     console.log(`   Medical Staff: ${medicalStaffCount[0].count}`);
     console.log(`   Patients: ${patientCount[0].count}`);
     console.log(`   Nurse Services: ${nurseServicesCount[0].count}`);
+    console.log(`   Appointments: ${appointmentCount[0].count}`);
     console.log(`   Bills: ${billCount[0].count}`);
-    console.log(`   Billing Items: ${billingItemsCount[0].count}`);
 
     console.log('\n🔑 Default Logins:');
     console.log('   Admin: admin / admin123');
     console.log('   Reception: reception / Reception123');
     console.log('   Accountant: accountant / Accountant123');
-    console.log('   Doctor: doctor1 / Doctor123');
-    console.log('   Nurse: nurse1 / Nurse123');
+    console.log('   Lab Tech: labTech / Labtech123');
 
     console.log('\n💉 Default Nurse Services:');
     const services = await getQuery('SELECT service_name, base_fee, duration_minutes FROM nurse_services WHERE is_active = 1');
     services.forEach(service => {
       console.log(`   ${service.service_name}: ${service.base_fee} SDG (${service.duration_minutes} mins)`);
-    });
-
-    console.log('\n💰 Billing Status:');
-    const billingStats = await getQuery(`
-      SELECT payment_status, COUNT(*) as count, SUM(final_amount) as total 
-      FROM billing 
-      GROUP BY payment_status
-    `);
-    billingStats.forEach(stat => {
-      console.log(`   ${stat.payment_status}: ${stat.count} bills, ${stat.total} SDG`);
     });
 
   } catch (error) {

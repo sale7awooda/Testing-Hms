@@ -1,4 +1,4 @@
-// routes/appointments.js - UPDATED WITH BILLING INTEGRATION
+// routes/appointments.js - SEPARATED FROM BILLING
 const express = require('express');
 const router = express.Router();
 const appointmentController = require('../controllers/appointmentController');
@@ -21,7 +21,7 @@ const requestLogger = (req, res, next) => {
 
 router.use(requestLogger);
 
-// Route definitions - UPDATED WITH BILLING INTEGRATION
+// Route definitions - SEPARATED FROM BILLING
 const routes = [
   // GET Routes - View permissions
   {
@@ -43,16 +43,15 @@ const routes = [
     permissions: ['appointments', 'view']
   },
   {
+    path: '/without-bills',
+    method: 'get',
+    controller: appointmentController.getAppointmentsWithoutBills,
+    permissions: ['appointments', 'view']
+  },
+  {
     path: '/:id',
     method: 'get',
     controller: appointmentController.getAppointmentById,
-    permissions: ['appointments', 'view']
-  },
-  // NEW ROUTE: Get appointment with bill information
-  {
-    path: '/:id/with-bill',
-    method: 'get',
-    controller: appointmentController.getAppointmentWithBill,
     permissions: ['appointments', 'view']
   },
   

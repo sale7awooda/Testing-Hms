@@ -1,4 +1,4 @@
-// lib/core/models/appointment_model.dart - UPDATED WITH BILL FIELDS
+// lib/core/models/appointment_model.dart - SEPARATED FROM BILLING
 import 'package:flutter/material.dart';
 
 @immutable
@@ -24,14 +24,8 @@ class Appointment {
   final DateTime createdAt;
   final DateTime? updatedAt;
 
-  // Bill-related fields
-  final int? billId;
-  final String? billNumber;
-  final String? billStatus;
-  final double? paidAmount;
-  final double? balanceAmount;
-  final String? paymentMethod;
-  final DateTime? paymentDate;
+  // Bill-related fields - SEPARATED
+  final bool hasBill;
 
   const Appointment({
     required this.id,
@@ -56,13 +50,7 @@ class Appointment {
     this.updatedAt,
     
     // Bill-related fields
-    this.billId,
-    this.billNumber,
-    this.billStatus,
-    this.paidAmount,
-    this.balanceAmount,
-    this.paymentMethod,
-    this.paymentDate,
+    required this.hasBill,
   });
 
   factory Appointment.fromJson(Map<String, dynamic> json) {
@@ -89,13 +77,7 @@ class Appointment {
       updatedAt: json['updated_at'] != null ? DateTime.parse(json['updated_at']) : null,
       
       // Bill-related fields
-      billId: json['bill_id'],
-      billNumber: json['bill_number'],
-      billStatus: json['bill_status'],
-      paidAmount: json['paid_amount'] != null ? (json['paid_amount'] as num).toDouble() : null,
-      balanceAmount: json['balance_amount'] != null ? (json['balance_amount'] as num).toDouble() : null,
-      paymentMethod: json['payment_method'],
-      paymentDate: json['payment_date'] != null ? DateTime.parse(json['payment_date']) : null,
+      hasBill: json['has_bill'] == 1 || json['has_bill'] == true,
     );
   }
 
@@ -121,39 +103,19 @@ class Appointment {
       'created_by_id': createdById,
       'created_at': createdAt.toIso8601String(),
       'updated_at': updatedAt?.toIso8601String(),
-      
-      // Bill-related fields
-      'bill_id': billId,
-      'bill_number': billNumber,
-      'bill_status': billStatus,
-      'paid_amount': paidAmount,
-      'balance_amount': balanceAmount,
-      'payment_method': paymentMethod,
-      'payment_date': paymentDate?.toIso8601String(),
+      'has_bill': hasBill,
     };
   }
 
-  // Helper methods for new status workflow
+  // Helper methods for status
   bool get isPending => status == 'pending';
   bool get isScheduled => status == 'scheduled';
   bool get isCancelled => status == 'cancelled';
-  bool get isRefunded => status == 'refunded';
-
-  // Bill status helper methods
-  bool get hasBill => billId != null;
-  bool get isBillPending => billStatus == 'pending';
-  bool get isBillPaid => billStatus == 'paid';
-  bool get isBillPartial => billStatus == 'partial';
-  bool get isBillOverdue => billStatus == 'overdue';
-  bool get isBillRefunded => billStatus == 'refunded';
-  bool get isBillCancelled => billStatus == 'cancelled';
+  bool get isCompleted => status == 'completed';
 
   // Combined status helpers
-  bool get canProcessPayment => isPending && hasBill && isBillPending;
-  bool get canProcessRefund => isScheduled && hasBill && (isBillPaid || isBillPartial);
-  bool get requiresPayment => isPending && (!hasBill || isBillPending);
-  bool get isFullyPaid => hasBill && isBillPaid && balanceAmount == 0;
-  bool get hasOutstandingBalance => hasBill && (balanceAmount ?? 0) > 0;
+  bool get requiresBilling => serviceFee > 0 && !hasBill;
+  bool get canGenerateBill => isPending && serviceFee > 0 && !hasBill;
 
   String get statusDisplay {
     switch (status) {
@@ -163,38 +125,17 @@ class Appointment {
         return 'Scheduled';
       case 'cancelled':
         return 'Cancelled';
-      case 'refunded':
-        return 'Refunded';
+      case 'completed':
+        return 'Completed';
       default:
         return status;
     }
   }
 
-  String get billStatusDisplay {
-    if (!hasBill) return 'No Bill';
-    
-    switch (billStatus) {
-      case 'pending':
-        return 'Pending Payment';
-      case 'paid':
-        return 'Paid';
-      case 'partial':
-        return 'Partial Payment';
-      case 'overdue':
-        return 'Overdue';
-      case 'refunded':
-        return 'Refunded';
-      case 'cancelled':
-        return 'Cancelled';
-      default:
-        return billStatus ?? 'Unknown';
-    }
-  }
-
   // Status change permissions
-  bool get canBeScheduled => isPending && hasBill && (isBillPaid || isBillPartial);
+  bool get canBeScheduled => isPending;
   bool get canBeCancelled => isPending || isScheduled;
-  bool get canBeRefunded => isScheduled && hasBill && (isBillPaid || isBillPartial);
+  bool get canBeCompleted => isScheduled;
 
   // Color coding for status
   Color get statusColor {
@@ -205,48 +146,31 @@ class Appointment {
         return Colors.green;
       case 'cancelled':
         return Colors.red;
-      case 'refunded':
-        return Colors.purple;
-      default:
-        return Colors.grey;
-    }
-  }
-
-  Color get billStatusColor {
-    if (!hasBill) return Colors.grey;
-    
-    switch (billStatus) {
-      case 'pending':
-        return Colors.orange;
-      case 'paid':
-        return Colors.green;
-      case 'partial':
+      case 'completed':
         return Colors.blue;
-      case 'overdue':
-        return Colors.red;
-      case 'refunded':
-        return Colors.purple;
-      case 'cancelled':
-        return Colors.grey;
       default:
         return Colors.grey;
     }
   }
 
-  // Payment status display
-  String get paymentStatusDisplay {
-    if (!hasBill) return 'No Bill Generated';
-    
-    if (isBillPaid) {
-      return 'Fully Paid';
-    } else if (isBillPartial) {
-      return 'Partial Payment (${paidAmount?.toStringAsFixed(2)} SDG / ${serviceFee.toStringAsFixed(2)} SDG)';
-    } else if (isBillPending) {
-      return 'Payment Pending';
-    } else if (isBillOverdue) {
-      return 'Payment Overdue';
+  // Billing status display
+  String get billingStatusDisplay {
+    if (!hasBill && serviceFee > 0) {
+      return 'Bill Required';
+    } else if (hasBill) {
+      return 'Bill Generated';
     } else {
-      return billStatusDisplay;
+      return 'No Bill Needed';
+    }
+  }
+
+  Color get billingStatusColor {
+    if (!hasBill && serviceFee > 0) {
+      return Colors.orange;
+    } else if (hasBill) {
+      return Colors.green;
+    } else {
+      return Colors.grey;
     }
   }
 
@@ -263,32 +187,8 @@ class Appointment {
         return 'Emergency';
       case 'nurse_service':
         return 'Nurse Service';
-      case 'minor':
-        return 'Minor Procedure';
-      case 'medium':
-        return 'Medium Procedure';
-      case 'major':
-        return 'Major Procedure';
       default:
         return type;
-    }
-  }
-
-  // Payment method display
-  String get paymentMethodDisplay {
-    switch (paymentMethod) {
-      case 'cash':
-        return 'Cash';
-      case 'mobile_banking':
-        return 'Mobile Banking';
-      case 'card':
-        return 'Card';
-      case 'insurance':
-        return 'Insurance';
-      case 'online':
-        return 'Online';
-      default:
-        return paymentMethod ?? 'Not Paid';
     }
   }
 
@@ -313,15 +213,7 @@ class Appointment {
     String? createdById,
     DateTime? createdAt,
     DateTime? updatedAt,
-    
-    // Bill-related fields
-    int? billId,
-    String? billNumber,
-    String? billStatus,
-    double? paidAmount,
-    double? balanceAmount,
-    String? paymentMethod,
-    DateTime? paymentDate,
+    bool? hasBill,
   }) {
     return Appointment(
       id: id ?? this.id,
@@ -344,32 +236,8 @@ class Appointment {
       createdById: createdById ?? this.createdById,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
-      
-      // Bill-related fields
-      billId: billId ?? this.billId,
-      billNumber: billNumber ?? this.billNumber,
-      billStatus: billStatus ?? this.billStatus,
-      paidAmount: paidAmount ?? this.paidAmount,
-      balanceAmount: balanceAmount ?? this.balanceAmount,
-      paymentMethod: paymentMethod ?? this.paymentMethod,
-      paymentDate: paymentDate ?? this.paymentDate,
+      hasBill: hasBill ?? this.hasBill,
     );
-  }
-
-  // Helper to check if appointment can proceed to scheduled status
-  bool get canProceedToScheduled {
-    return isPending && hasBill && (isBillPaid || isBillPartial);
-  }
-
-  // Helper to get payment progress (0.0 to 1.0)
-  double get paymentProgress {
-    if (!hasBill || serviceFee == 0) return 0.0;
-    return (paidAmount ?? 0) / serviceFee;
-  }
-
-  // Helper to check if payment is complete
-  bool get isPaymentComplete {
-    return hasBill && isBillPaid && (balanceAmount ?? 0) <= 0;
   }
 }
 
@@ -422,23 +290,17 @@ class AppointmentStats {
   final int pending;
   final int scheduled;
   final int cancelled;
+  final int completed;
   final int today;
   final int total;
-
-  // Bill-related stats
-  final int pendingPayments;
-  final int paidAppointments;
-  final int overduePayments;
 
   const AppointmentStats({
     required this.pending,
     required this.scheduled,
     required this.cancelled,
+    required this.completed,
     required this.today,
     required this.total,
-    required this.pendingPayments,
-    required this.paidAppointments,
-    required this.overduePayments,
   });
 
   factory AppointmentStats.fromJson(Map<String, dynamic> json) {
@@ -446,16 +308,11 @@ class AppointmentStats {
       pending: json['pending'] ?? 0,
       scheduled: json['scheduled'] ?? 0,
       cancelled: json['cancelled'] ?? 0,
+      completed: json['completed'] ?? 0,
       today: json['today'] ?? 0,
       total: json['total'] ?? 0,
-      pendingPayments: json['pending_payments'] ?? 0,
-      paidAppointments: json['paid_appointments'] ?? 0,
-      overduePayments: json['overdue_payments'] ?? 0,
     );
   }
-
-  // Helper method to get total revenue (you might want to fetch this from billing stats)
-  double get estimatedRevenue => paidAppointments * 150.0; // Example calculation
 }
 
 @immutable
@@ -472,11 +329,6 @@ class PatientHistory {
   final String? notes;
   final DateTime createdAt;
 
-  // Bill-related fields for history
-  final String? billNumber;
-  final double? amount;
-  final String? paymentStatus;
-
   const PatientHistory({
     required this.id,
     required this.patientId,
@@ -489,11 +341,6 @@ class PatientHistory {
     required this.status,
     this.notes,
     required this.createdAt,
-    
-    // Bill-related fields
-    this.billNumber,
-    this.amount,
-    this.paymentStatus,
   });
 
   factory PatientHistory.fromJson(Map<String, dynamic> json) {
@@ -509,26 +356,6 @@ class PatientHistory {
       status: json['status'] ?? '',
       notes: json['notes'],
       createdAt: DateTime.parse(json['created_at']),
-      
-      // Bill-related fields
-      billNumber: json['bill_number'],
-      amount: json['amount'] != null ? (json['amount'] as num).toDouble() : null,
-      paymentStatus: json['payment_status'],
     );
-  }
-
-  // Helper methods for bill status in history
-  bool get hasBill => billNumber != null;
-  bool get isBillPaid => paymentStatus == 'paid';
-  String get paymentStatusDisplay {
-    if (!hasBill) return 'No Bill';
-    return paymentStatus?.replaceAll('_', ' ').toTitleCase() ?? 'Unknown';
-  }
-}
-
-// Extension for string title case
-extension StringExtension on String {
-  String toTitleCase() {
-    return split(' ').map((str) => str.isNotEmpty ? '${str[0].toUpperCase()}${str.substring(1).toLowerCase()}' : '').join(' ');
   }
 }

@@ -2,10 +2,11 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
+import 'package:hospital_management_client/core/models/appointment_model.dart';
 import 'package:hospital_management_client/core/models/billing_model.dart';
 import 'package:hospital_management_client/core/providers/billing_provider.dart';
-import 'package:hospital_management_client/core/providers/router_provider.dart';
 import 'package:hospital_management_client/app/theme.dart';
+import 'package:hospital_management_client/core/providers/router_provider.dart';
 import 'package:hospital_management_client/shared/widgets/side_menu.dart';
 import 'package:syncfusion_flutter_datagrid/datagrid.dart';
 import 'package:syncfusion_flutter_core/theme.dart';
@@ -26,13 +27,15 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
   final String _selectedDateRange = '';
   int _currentTab = 0;
 
-  // Get current user role
+  // Get current user role - FIXED
   String? get _currentUserRole => ref.watch(userProvider)?.role;
   
-  // Permission checks
+  // Permission checks - UPDATED
   bool get _canProcessRefund => _currentUserRole == 'accountant' || _currentUserRole == 'admin';
   bool get _canProcessPayment => _currentUserRole == 'accountant' || _currentUserRole == 'admin' || _currentUserRole == 'receptionist';
   bool get _canUpdateInsurance => _currentUserRole == 'accountant' || _currentUserRole == 'admin';
+  bool get _canGenerateBills => _currentUserRole == 'accountant' || _currentUserRole == 'admin' || _currentUserRole == 'receptionist';
+  bool get _canCreateManualBills => _currentUserRole == 'accountant' || _currentUserRole == 'admin';
 
   @override
   void initState() {
@@ -47,8 +50,11 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
     Future.microtask(() {
       ref.read(billingProvider.notifier).loadBills(
         status: _selectedStatus,
+        paymentMethod: _selectedPaymentMethod,
       );
-      ref.read(billingProvider.notifier).loadInsuranceClaims();
+      if (_currentTab == 1) {
+        ref.read(billingProvider.notifier).loadInsuranceClaims();
+      }
     });
   }
 
@@ -85,7 +91,164 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
           ),
         ),
       ),
+      // ADDED: Floating action button for bill generation
+      floatingActionButton: _canGenerateBills && _currentTab == 0 ? FloatingActionButton(
+        onPressed: _showBillGenerationOptions,
+        backgroundColor: AppColors.primary,
+        child: const Icon(Icons.add, color: Colors.white),
+      ) : null,
     );
+  }
+
+  // ADDED: Show bill generation options
+  void _showBillGenerationOptions() {
+    SmartDialog.show(
+      builder: (context) => AlertDialog(
+        title: Text('generate_bill'.tr()),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.receipt_long),
+              title: Text('generate_from_appointment'.tr()),
+              subtitle: Text('generate_bill_from_existing_appointment'.tr()),
+              onTap: () {
+                SmartDialog.dismiss();
+                _showAppointmentsForBilling();
+              },
+            ),
+            if (_canCreateManualBills) ...[
+              const Divider(),
+              ListTile(
+                leading: const Icon(Icons.create),
+                title: Text('create_manual_bill'.tr()),
+                subtitle: Text('create_bill_without_appointment'.tr()),
+                onTap: () {
+                  SmartDialog.dismiss();
+                  _showManualBillDialog();
+                },
+              ),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => SmartDialog.dismiss(),
+            child: Text('cancel'.tr()),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ADDED: Show appointments that need billing
+  void _showAppointmentsForBilling() {
+    SmartDialog.show(
+      builder: (context) {
+        final appointmentsAsync = ref.watch(appointmentsForBillingProvider({}));
+        
+        return AlertDialog(
+          title: Text('select_appointment_for_billing'.tr()),
+          content: SizedBox(
+            width: 600,
+            height: 400,
+            child: appointmentsAsync.when(
+              data: (appointments) {
+                if (appointments.isEmpty) {
+                  return Center(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Icon(Icons.receipt_long, size: 64, color: Colors.grey),
+                        const SizedBox(height: 16),
+                        Text(
+                          'no_appointments_need_billing'.tr(),
+                          style: AppTextStyles.heading3.copyWith(color: Colors.grey),
+                        ),
+                      ],
+                    ),
+                  );
+                }
+                
+                return ListView.builder(
+                  itemCount: appointments.length,
+                  itemBuilder: (context, index) {
+                    final appointment = appointments[index];
+                    return Card(
+                      margin: const EdgeInsets.symmetric(vertical: 4),
+                      child: ListTile(
+                        leading: Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: AppColors.primary.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Icon(
+                            _getAppointmentIcon(appointment.type),
+                            color: AppColors.primary,
+                          ),
+                        ),
+                        title: Text(appointment.patientName),
+                        subtitle: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('${appointment.typeDisplay} - ${appointment.medicalStaffName}'),
+                            Text('${appointment.serviceFee} SDG'),
+                            Text('Date: ${_formatDate(appointment.appointmentDate)}'),
+                          ],
+                        ),
+                        trailing: FilledButton(
+                          onPressed: () => _generateBillForAppointment(appointment),
+                          child: Text('generate_bill'.tr()),
+                        ),
+                      ),
+                    );
+                  },
+                );
+              },
+              loading: () => Center(
+                child: LoadingAnimationWidget.threeRotatingDots(
+                  color: AppColors.primary,
+                  size: 40,
+                ),
+              ),
+              error: (error, stack) => Center(
+                child: Text('error_loading_appointments'.tr()),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => SmartDialog.dismiss(),
+              child: Text('cancel'.tr()),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  // ADDED: Generate bill for appointment
+  void _generateBillForAppointment(Appointment appointment) {
+    SmartDialog.showLoading(msg: 'generating_bill'.tr());
+    
+    ref.read(billingProvider.notifier).generateBillFromAppointment(int.parse(appointment.id)).then((result) {
+      SmartDialog.dismiss();
+      
+      if (result.isSuccess) {
+        SmartDialog.showToast('bill_generated_successfully'.tr());
+        SmartDialog.dismiss(); // Close the appointments dialog
+        _refreshData();
+      } else {
+        SmartDialog.showToast('error_generating_bill'.tr());
+      }
+    });
+  }
+
+  // ADDED: Show manual bill dialog
+  void _showManualBillDialog() {
+    // Implementation for manual bill creation
+    SmartDialog.showToast('manual_bill_creation'.tr());
   }
 
   Widget _buildHeader(bool isMobile) {
@@ -824,7 +987,7 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
                           Text('${item.totalPrice} SDG', style: TextStyle(fontWeight: FontWeight.w600)),
                         ],
                       ),
-                    )).toList(),
+                    )),
                   ],
                 ],
               ),
@@ -971,6 +1134,27 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
   Future<void> _selectDateRange() async {
     // Implementation for date range picker
     SmartDialog.showToast('date_range_selection'.tr());
+  }
+
+  // ADDED: Helper method to get appointment icon
+  IconData _getAppointmentIcon(String type) {
+    switch (type) {
+      case 'consultation':
+        return Icons.medical_services;
+      case 'emergency':
+        return Icons.emergency;
+      case 'nurse_service':
+        return Icons.medical_information;
+      case 'checkup':
+        return Icons.monitor_heart;
+      default:
+        return Icons.calendar_today;
+    }
+  }
+
+  // ADDED: Helper method to format date
+  String _formatDate(DateTime date) {
+    return '${date.day}/${date.month}/${date.year}';
   }
 
   // Responsive helper methods
@@ -1326,7 +1510,7 @@ class InsuranceClaimDataSource extends DataGridSource {
           fontWeight: FontWeight.w600,
         ),
         textAlign: TextAlign.center,
-      ),
+      )
     );
   }
 

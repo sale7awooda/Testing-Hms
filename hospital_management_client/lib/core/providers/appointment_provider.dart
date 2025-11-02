@@ -557,14 +557,13 @@
 //       : data = null,
 //         isSuccess = false;
 // }
-// appointment_provider.dart
+
+// appointment_provider.dart - SEPARATED FROM BILLING
 import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hospital_management_client/core/models/appointment_model.dart';
-import 'package:hospital_management_client/core/models/billing_model.dart';
-import 'package:hospital_management_client/core/providers/billing_provider.dart';
 import 'package:hospital_management_client/core/services/api_service.dart';
 
 class AppointmentProvider extends StateNotifier<AppointmentState> {
@@ -583,6 +582,7 @@ class AppointmentProvider extends StateNotifier<AppointmentState> {
     String? status,
     String? date,
     String? medicalStaffId,
+    bool? hasBill,
   }) async {
     try {
       _cancelPendingRequests();
@@ -602,6 +602,9 @@ class AppointmentProvider extends StateNotifier<AppointmentState> {
       }
       if (medicalStaffId != null && medicalStaffId.isNotEmpty) {
         params['medical_staff_id'] = medicalStaffId;
+      }
+      if (hasBill != null) {
+        params['has_bill'] = hasBill.toString();
       }
 
       final response = await _apiService.get('/appointments',
@@ -625,6 +628,7 @@ class AppointmentProvider extends StateNotifier<AppointmentState> {
           status: status ?? '',
           date: date ?? '',
           medicalStaffId: medicalStaffId ?? '',
+          hasBill: hasBill,
         ),
       );
     } catch (e) {
@@ -636,10 +640,10 @@ class AppointmentProvider extends StateNotifier<AppointmentState> {
     }
   }
 
-  // Create appointment with automatic bill generation
-  Future<ApiResult<AppointmentCreationResult>> createAppointment(Map<String, dynamic> data) async {
+  // Create appointment - NO AUTOMATIC BILLING
+  Future<ApiResult<Appointment>> createAppointment(Map<String, dynamic> data) async {
     try {
-      debugPrint('🌐 Creating appointment with automatic billing...');
+      debugPrint('🌐 Creating appointment...');
 
       // Validate required fields
       if (data['patient_id'] == null ||
@@ -649,7 +653,6 @@ class AppointmentProvider extends StateNotifier<AppointmentState> {
             'Missing required fields: patient_id, medical_staff_id, and appointment_date are required');
       }
 
-      // For nurse services, include service_type
       final appointmentData = {
         'patient_id': int.parse(data['patient_id'].toString()),
         'medical_staff_id': int.parse(data['medical_staff_id'].toString()),
@@ -659,7 +662,6 @@ class AppointmentProvider extends StateNotifier<AppointmentState> {
         'service_type': data['service_type'],
         'reason': data['reason'] ?? '',
         'is_emergency': data['is_emergency'] ?? false,
-        'service_fee': data['service_fee'] ?? 0.0, // Include service fee
       };
 
       debugPrint('📦 Sending appointment data: $appointmentData');
@@ -669,46 +671,11 @@ class AppointmentProvider extends StateNotifier<AppointmentState> {
       debugPrint('✅ Appointment created successfully: ${response.data}');
 
       final appointment = Appointment.fromJson(response.data['appointment']);
-      
-      // Auto-create bill for payable appointments (non-emergency with service fee)
-      bool billGenerated = false;
-      Bill? createdBill;
-      String? billGenerationWarning;
-      
-      final appointmentType = data['type'] ?? 'consultation';
-      final serviceFee = (data['service_fee'] as num?)?.toDouble() ?? 0.0;
-      final isEmergency = data['is_emergency'] ?? false;
 
-      // Auto-generate bill for payable appointments
-      if (!isEmergency && serviceFee > 0 && _shouldGenerateBill(appointmentType)) {
-        final billResult = await _createBillFromAppointment(appointment, data);
-        if (billResult.isSuccess) {
-          billGenerated = true;
-          createdBill = billResult.data;
-          debugPrint('✅ Bill automatically generated for appointment');
-        } else {
-          billGenerationWarning = billResult.error;
-          debugPrint('⚠️ Bill generation warning: $billGenerationWarning');
-        }
-      } else if (isEmergency) {
-        billGenerationWarning = 'Emergency appointments require manual billing';
-      } else if (serviceFee <= 0) {
-        billGenerationWarning = 'No service fee specified for billing';
-      }
-
-      final result = AppointmentCreationResult(
-        appointment: appointment,
-        billGenerated: billGenerated,
-        bill: createdBill,
-        billGenerationWarning: billGenerationWarning,
-        serviceFee: serviceFee,
-      );
-
-      // Refresh both appointments and bills lists
+      // Refresh appointments list
       unawaited(loadAppointments());
-      unawaited(ref.read(billingProvider.notifier).loadBills());
 
-      return ApiResult.success(result);
+      return ApiResult.success(appointment);
     } on DioException catch (e) {
       debugPrint('❌ Dio error creating appointment: $e');
       debugPrint('❌ Response data: ${e.response?.data}');
@@ -740,123 +707,6 @@ class AppointmentProvider extends StateNotifier<AppointmentState> {
     }
   }
 
-  // Helper method to determine if bill should be generated
-  bool _shouldGenerateBill(String appointmentType) {
-    const payableTypes = ['consultation', 'checkup', 'follow_up', 'nurse_service'];
-    return payableTypes.contains(appointmentType);
-  }
-
-  // Create bill from appointment
-  Future<ApiResult<Bill>> _createBillFromAppointment(Appointment appointment, Map<String, dynamic> data) async {
-    try {
-      final serviceFee = (data['service_fee'] as num?)?.toDouble() ?? 0.0;
-      final appointmentType = data['type'] ?? 'consultation';
-      final serviceType = data['service_type'];
-
-      final billData = {
-        'appointment_id': int.parse(appointment.id),
-        'patient_id': int.parse(appointment.patientId),
-        'items': [
-          {
-            'service_name': _getServiceName(appointmentType, serviceType),
-            'description': _getServiceDescription(appointmentType, serviceType),
-            'quantity': 1,
-            'unit_price': serviceFee,
-            'total_price': serviceFee,
-          }
-        ],
-        'total_amount': serviceFee,
-        'payment_method': 'pending',
-        'status': 'pending',
-        'notes': 'Auto-generated from appointment',
-      };
-
-      final response = await _apiService.post('/billing/bills', billData);
-      final bill = Bill.fromJson(response.data['bill']);
-      return ApiResult.success(bill);
-    } catch (e) {
-      debugPrint('❌ Error creating bill from appointment: $e');
-      return ApiResult.error('Failed to generate bill: ${e.toString()}');
-    }
-  }
-
-  String _getServiceName(String type, String? serviceType) {
-    switch (type) {
-      case 'consultation':
-        return 'Medical Consultation';
-      case 'checkup':
-        return 'Health Checkup';
-      case 'follow_up':
-        return 'Follow-up Visit';
-      case 'nurse_service':
-        return serviceType != null ? 'Nurse Service: ${_formatServiceType(serviceType)}' : 'Nurse Service';
-      case 'emergency':
-        return 'Emergency Care';
-      default:
-        return StringExtensions(type.replaceAll('_', ' ')).toTitleCase();
-    }
-  }
-
-  String _getServiceDescription(String type, String? serviceType) {
-    switch (type) {
-      case 'consultation':
-        return 'Professional medical consultation service';
-      case 'checkup':
-        return 'Comprehensive health checkup service';
-      case 'follow_up':
-        return 'Follow-up medical appointment';
-      case 'nurse_service':
-        return serviceType != null ? 'Specialized nurse service: ${_formatServiceType(serviceType)}' : 'Nursing care service';
-      case 'emergency':
-        return 'Emergency medical care service';
-      default:
-        return 'Medical service appointment';
-    }
-  }
-
-  String _formatServiceType(String serviceType) {
-    return StringExtensions(serviceType.replaceAll('_', ' ')).toTitleCase();
-  }
-
-  // Manual bill generation for existing appointments
-  Future<ApiResult<Bill>> generateBillForAppointment(String appointmentId) async {
-    try {
-      // First get the appointment details
-      final appointmentResponse = await _apiService.get('/appointments/$appointmentId');
-      final appointment = Appointment.fromJson(appointmentResponse.data['appointment']);
-      
-      // Create bill data
-      final billData = {
-        'appointment_id': int.parse(appointment.id),
-        'patient_id': int.parse(appointment.patientId),
-        'items': [
-          {
-            'service_name': _getServiceName(appointment.type, appointment.serviceType),
-            'description': _getServiceDescription(appointment.type, appointment.serviceType),
-            'quantity': 1,
-            'unit_price': appointment.serviceFee,
-            'total_price': appointment.serviceFee,
-          }
-        ],
-        'total_amount': appointment.serviceFee,
-        'payment_method': 'pending',
-        'status': 'pending',
-        'notes': 'Manually generated from appointment',
-      };
-
-      final response = await _apiService.post('/billing/bills', billData);
-      final bill = Bill.fromJson(response.data['bill']);
-      
-      // Refresh bills list
-      unawaited(ref.read(billingProvider.notifier).loadBills());
-      
-      return ApiResult.success(bill);
-    } catch (e) {
-      debugPrint('❌ Error generating bill for appointment: $e');
-      return ApiResult.error('Failed to generate bill: ${e.toString()}');
-    }
-  }
-
   // Update appointment details
   Future<ApiResult<Appointment>> updateAppointment(
       int appointmentId, Map<String, dynamic> data) async {
@@ -881,7 +731,6 @@ class AppointmentProvider extends StateNotifier<AppointmentState> {
         'service_type': data['service_type'],
         'reason': data['reason'] ?? '',
         'is_emergency': data['is_emergency'] ?? false,
-        'service_fee': data['service_fee'] ?? 0.0, // Include service fee
       };
 
       debugPrint('📦 Sending update data: $updateData');
@@ -927,7 +776,7 @@ class AppointmentProvider extends StateNotifier<AppointmentState> {
     }
   }
 
-  // Update appointment status with new workflow
+  // Update appointment status
   Future<ApiResult<Appointment>> updateAppointmentStatus(
       String appointmentId, String status,
       {String? notes}) async {
@@ -962,7 +811,7 @@ class AppointmentProvider extends StateNotifier<AppointmentState> {
     }
   }
 
-  // Load appointment stats for new workflow
+  // Load appointment stats
   Future<ApiResult<AppointmentStats>> loadAppointmentStats() async {
     try {
       final response = await _apiService.get('/appointments/stats');
@@ -995,42 +844,11 @@ class AppointmentProvider extends StateNotifier<AppointmentState> {
     }
   }
 
-  // Get appointment with bill information
-  Future<ApiResult<AppointmentWithBill>> getAppointmentWithBill(String appointmentId) async {
-    try {
-      final response = await _apiService.get('/appointments/$appointmentId/with-bill');
-      final appointmentData = response.data['appointment'];
-      
-      final appointment = Appointment.fromJson(appointmentData);
-      final bill = appointmentData['bill_id'] != null ? Bill.fromJson(appointmentData) : null;
-      
-      final result = AppointmentWithBill(
-        appointment: appointment,
-        bill: bill,
-      );
-
-      return ApiResult.success(result);
-    } on DioException catch (e) {
-      debugPrint('❌ Dio error getting appointment with bill: $e');
-      debugPrint('❌ Response data: ${e.response?.data}');
-      
-      String errorMessage = 'Error loading appointment details';
-      if (e.response?.statusCode == 404) {
-        errorMessage = 'Appointment not found';
-      }
-      
-      return ApiResult.error(errorMessage);
-    } catch (e) {
-      debugPrint('❌ Unexpected error getting appointment with bill: $e');
-      return ApiResult.error('Error loading appointment details: ${e.toString()}');
-    }
-  }
-
-  // Get appointments with bill status
-  Future<ApiResult<List<AppointmentWithBill>>> getAppointmentsWithBills({
+  // Load appointments without bills
+  Future<ApiResult<List<Appointment>>> loadAppointmentsWithoutBills({
     int page = 1,
-    String? status,
-    String? date,
+    String? dateFrom,
+    String? dateTo,
   }) async {
     try {
       final params = <String, dynamic>{
@@ -1038,30 +856,19 @@ class AppointmentProvider extends StateNotifier<AppointmentState> {
         'limit': 20,
       };
 
-      if (status != null && status.isNotEmpty) {
-        params['status'] = status;
-      }
-      if (date != null && date.isNotEmpty) {
-        params['date'] = date;
-      }
+      if (dateFrom != null) params['date_from'] = dateFrom;
+      if (dateTo != null) params['date_to'] = dateTo;
 
-      final response = await _apiService.get('/appointments', params: params);
+      final response = await _apiService.get('/appointments/without-bills', params: params);
       final appointmentsData = response.data['appointments'] as List? ?? [];
 
-      final appointmentsWithBills = appointmentsData.map<AppointmentWithBill>((appointmentJson) {
-        final appointment = Appointment.fromJson(appointmentJson);
-        final bill = appointmentJson['bill_id'] != null ? Bill.fromJson(appointmentJson) : null;
-        
-        return AppointmentWithBill(
-          appointment: appointment,
-          bill: bill,
-        );
-      }).toList();
+      final appointments = appointmentsData
+          .map<Appointment>((appointmentJson) => Appointment.fromJson(appointmentJson))
+          .toList();
 
-      return ApiResult.success(appointmentsWithBills);
+      return ApiResult.success(appointments);
     } catch (e) {
-      debugPrint('❌ Error loading appointments with bills: $e');
-      return ApiResult.error('Error loading appointments: ${e.toString()}');
+      return ApiResult.error('Error loading appointments without bills: ${e.toString()}');
     }
   }
 
@@ -1087,52 +894,6 @@ class AppointmentProvider extends StateNotifier<AppointmentState> {
     _currentRequestToken?.cancel();
     super.dispose();
   }
-}
-
-// Extension for string title case
-extension StringExtensions on String {
-  String toTitleCase() {
-    if (length <= 1) return toUpperCase();
-    return split(' ').map((word) {
-      if (word.isEmpty) return '';
-      return word[0].toUpperCase() + word.substring(1).toLowerCase();
-    }).join(' ');
-  }
-}
-
-// Result class for appointment creation with bill information
-class AppointmentCreationResult {
-  final Appointment appointment;
-  final bool billGenerated;
-  final Bill? bill;
-  final String? billGenerationWarning;
-  final double serviceFee;
-
-  const AppointmentCreationResult({
-    required this.appointment,
-    required this.billGenerated,
-    this.bill,
-    this.billGenerationWarning,
-    required this.serviceFee,
-  });
-
-  bool get hasBillGenerationWarning => billGenerationWarning != null;
-  bool get requiresManualBilling => !billGenerated && hasBillGenerationWarning;
-}
-
-// Combined class for appointment with bill information
-class AppointmentWithBill {
-  final Appointment appointment;
-  final Bill? bill;
-
-  const AppointmentWithBill({
-    required this.appointment,
-    this.bill,
-  });
-
-  bool get hasBill => bill != null;
-  bool get isBillPaid => bill?.isPaid ?? false;
-  bool get isBillPending => bill?.isPending ?? false;
 }
 
 // State classes
@@ -1181,27 +942,31 @@ class AppointmentFilters {
   final String status;
   final String date;
   final String medicalStaffId;
+  final bool? hasBill;
 
   const AppointmentFilters({
     this.status = '',
     this.date = '',
     this.medicalStaffId = '',
+    this.hasBill,
   });
 
   AppointmentFilters copyWith({
     String? status,
     String? date,
     String? medicalStaffId,
+    bool? hasBill,
   }) {
     return AppointmentFilters(
       status: status ?? this.status,
       date: date ?? this.date,
       medicalStaffId: medicalStaffId ?? this.medicalStaffId,
+      hasBill: hasBill ?? this.hasBill,
     );
   }
 
   bool get hasActiveFilters =>
-      status.isNotEmpty || date.isNotEmpty || medicalStaffId.isNotEmpty;
+      status.isNotEmpty || date.isNotEmpty || medicalStaffId.isNotEmpty || hasBill != null;
 }
 
 // Provider declarations
@@ -1227,33 +992,12 @@ final patientHistoryProvider =
       );
 });
 
-// Provider for appointment with bill
-final appointmentWithBillProvider = FutureProvider.family<AppointmentWithBill, String>((ref, appointmentId) async {
-  final result = await ref.read(appointmentProvider.notifier).getAppointmentWithBill(appointmentId);
-  if (result.isSuccess) {
-    return result.data!;
-  } else {
-    throw Exception(result.error);
-  }
-});
-
-// Provider for appointments with bills
-final appointmentsWithBillsProvider = FutureProvider.family<List<AppointmentWithBill>, Map<String, dynamic>>((ref, filters) async {
-  final result = await ref.read(appointmentProvider.notifier).getAppointmentsWithBills(
+final appointmentsWithoutBillsProvider = FutureProvider.family<List<Appointment>, Map<String, dynamic>>((ref, filters) async {
+  final result = await ref.read(appointmentProvider.notifier).loadAppointmentsWithoutBills(
     page: filters['page'] ?? 1,
-    status: filters['status'],
-    date: filters['date'],
+    dateFrom: filters['date_from'],
+    dateTo: filters['date_to'],
   );
-  if (result.isSuccess) {
-    return result.data!;
-  } else {
-    throw Exception(result.error);
-  }
-});
-
-// Provider for manual bill generation
-final generateBillProvider = FutureProvider.family<Bill, String>((ref, appointmentId) async {
-  final result = await ref.read(appointmentProvider.notifier).generateBillForAppointment(appointmentId);
   if (result.isSuccess) {
     return result.data!;
   } else {

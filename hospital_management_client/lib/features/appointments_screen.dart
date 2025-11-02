@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:hospital_management_client/core/models/appointment_model.dart';
+import 'package:hospital_management_client/core/models/billing_model.dart';
+import 'package:hospital_management_client/core/providers/billing_provider.dart';
 import 'package:hospital_management_client/core/providers/router_provider.dart';
 import 'package:hospital_management_client/shared/widgets/appointments/appointment_booking_dialog.dart';
 import 'package:syncfusion_flutter_datagrid/datagrid.dart';
@@ -25,14 +27,28 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
   String _selectedStatus = '';
   String _selectedDate = '';
   String? _selectedStaffId;
-// Get current user role from userProvider
+  bool? _hasBill; // New filter for bills
+
+  // Get current user role from userProvider
   String? get _currentUserRole => ref.watch(userProvider)?.role;
-  // Permission checks
-  bool get _canUpdateToScheduled => _currentUserRole == 'accountant';
-  bool get _canCancelPending =>
-      _currentUserRole == 'accountant' || _currentUserRole == 'admin';
-  bool get _canRefund => _currentUserRole == 'accountant';
-  bool get _canEdit =>
+
+  // Permission checks - UPDATED FOR SEPARATED WORKFLOW
+  bool get _canCreateAppointment =>
+      _currentUserRole == 'receptionist' ||
+      _currentUserRole == 'admin' ||
+      _currentUserRole == 'manager';
+
+  bool get _canEditAppointment =>
+      _currentUserRole == 'receptionist' ||
+      _currentUserRole == 'admin' ||
+      _currentUserRole == 'manager';
+
+  bool get _canUpdateStatus =>
+      _currentUserRole == 'receptionist' ||
+      _currentUserRole == 'admin' ||
+      _currentUserRole == 'manager';
+
+  bool get _canGenerateBill =>
       _currentUserRole == 'accountant' ||
       _currentUserRole == 'admin' ||
       _currentUserRole == 'receptionist';
@@ -51,6 +67,7 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
             status: _selectedStatus,
             date: _selectedDate,
             medicalStaffId: _selectedStaffId,
+            hasBill: _hasBill,
           );
     });
   }
@@ -88,13 +105,13 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
           ),
         ),
       ),
-      floatingActionButton: (_canEdit)
+      floatingActionButton: (_canCreateAppointment)
           ? FloatingActionButton.extended(
               onPressed: () => _showAppointmentForm(context, null),
               backgroundColor: AppColors.primary,
               foregroundColor: AppColors.white,
               icon: const Icon(Icons.add),
-              label: Text('book_appointment'.tr()),
+              label: Text('book_appointment').tr(),
             )
           : null,
     );
@@ -130,6 +147,8 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
       children: [
         _buildStatusFilter(),
         const SizedBox(width: 12),
+        _buildBillFilter(),
+        const SizedBox(width: 12),
         _buildDateFilter(),
       ],
     );
@@ -141,7 +160,7 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
       {'value': 'pending', 'label': 'pending'},
       {'value': 'scheduled', 'label': 'scheduled'},
       {'value': 'cancelled', 'label': 'cancelled'},
-      {'value': 'refunded', 'label': 'refunded'},
+      {'value': 'completed', 'label': 'completed'}, // UPDATED: removed refunded
     ];
 
     return Container(
@@ -169,6 +188,45 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
           }).toList(),
           onChanged: (newValue) {
             setState(() => _selectedStatus = newValue ?? '');
+            _refreshAppointments();
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBillFilter() {
+    final billOptions = [
+      {'value': null, 'label': 'all_bills'},
+      {'value': true, 'label': 'has_bill'},
+      {'value': false, 'label': 'no_bill'},
+    ];
+
+    return Container(
+      width: 140,
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: AppBorderRadius.borderRadiusMD,
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<bool?>(
+          value: _hasBill,
+          isExpanded: true,
+          hint: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Text('all_bills'.tr()),
+          ),
+          items: billOptions.map((option) {
+            return DropdownMenuItem<bool?>(
+              value: option['value'] as bool?,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Text(option['label']!.toString().tr()),
+              ),
+            );
+          }).toList(),
+          onChanged: (newValue) {
+            setState(() => _hasBill = newValue);
             _refreshAppointments();
           },
         ),
@@ -262,6 +320,8 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
       appointments: appointmentState.appointments,
       onViewDetails: (appointment) =>
           _showAppointmentDetails(context, appointment),
+      canGenerateBill: _canGenerateBill,
+      onGenerateBill: (appointment) => _generateBillForAppointment(appointment),
     );
 
     return SfDataGridTheme(
@@ -344,11 +404,20 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
       ),
       GridColumn(
         columnName: 'fee',
-        columnWidthMode: ColumnWidthMode.lastColumnFill,
+        columnWidthMode: ColumnWidthMode.fitByCellValue,
         label: Container(
           padding: const EdgeInsets.all(8),
           alignment: AlignmentDirectional.centerStart,
           child: Text('fee'.tr(), style: _getHeaderTextStyle()),
+        ),
+      ),
+      GridColumn(
+        columnName: 'billing',
+        columnWidthMode: ColumnWidthMode.fitByCellValue,
+        label: Container(
+          padding: const EdgeInsets.all(8),
+          alignment: AlignmentDirectional.centerStart,
+          child: Text('billing'.tr(), style: _getHeaderTextStyle()),
         ),
       ),
     ];
@@ -417,6 +486,8 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
                   : _buildDetailRow('type'.tr(), appointment.type.tr()),
               _buildDetailRow('status'.tr(), appointment.statusDisplay),
               _buildDetailRow('fee'.tr(), '${appointment.serviceFee} SDG'),
+              _buildDetailRow(
+                  'billing_status'.tr(), appointment.billingStatusDisplay),
               if (appointment.reason.isNotEmpty)
                 _buildDetailRow('reason'.tr(), appointment.reason),
             ],
@@ -436,7 +507,7 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
     ];
 
     // Edit action - only for pending appointments and users with edit permission
-    if (appointment.status == 'pending' && _canEdit) {
+    if (appointment.isPending && _canEditAppointment) {
       actions.add(
         FilledButton(
           onPressed: () {
@@ -448,34 +519,225 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
       );
     }
 
-    // Status update actions
-    if (appointment.status == 'pending' && _canUpdateToScheduled) {
+    // Generate bill action - for appointments without bills that require billing
+    if (appointment.requiresBilling && _canGenerateBill) {
       actions.add(
         FilledButton(
-          onPressed: () => _updateAppointmentStatus(appointment, 'scheduled'),
+          onPressed: () => _generateBillForAppointment(appointment),
           style: FilledButton.styleFrom(backgroundColor: AppColors.success),
-          child: Text('confirm'.tr()),
+          child: Text('generate_bill'.tr()),
         ),
       );
     }
 
-    // Cancel action - different rules based on status and role
-    if ((appointment.status == 'pending' && _canCancelPending) ||
-        (appointment.status == 'scheduled' && _canRefund)) {
-      final actionText =
-          appointment.status == 'scheduled' ? 'refund'.tr() : 'cancel'.tr();
-      actions.add(
-        FilledButton(
-          onPressed: () => _updateAppointmentStatus(appointment, 'cancelled'),
-          style: FilledButton.styleFrom(backgroundColor: AppColors.error),
-          child: Text(actionText),
-        ),
-      );
+    // Status update actions
+    if (_canUpdateStatus) {
+      if (appointment.isPending) {
+        actions.add(
+          FilledButton(
+            onPressed: () => _updateAppointmentStatus(appointment, 'scheduled'),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.success),
+            child: Text('confirm'.tr()),
+          ),
+        );
+      }
+
+      if (appointment.isScheduled) {
+        actions.add(
+          FilledButton(
+            onPressed: () => _updateAppointmentStatus(appointment, 'completed'),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.info),
+            child: Text('mark_completed'.tr()),
+          ),
+        );
+      }
+
+      // Cancel action
+      if (appointment.canBeCancelled) {
+        actions.add(
+          FilledButton(
+            onPressed: () => _updateAppointmentStatus(appointment, 'cancelled'),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+            child: Text('cancel'.tr()),
+          ),
+        );
+      }
     }
 
     return actions;
   }
 
+Future<void> _generateBillForAppointment(Appointment appointment) async {
+  final confirmed = await _showConfirmationDialog(
+    title: 'generate_bill'.tr(),
+    message: 'generate_bill_confirmation'.tr(args: [appointment.patientName]),
+  );
+
+  if (!confirmed) return;
+
+  SmartDialog.showLoading(msg: 'generating_bill'.tr());
+
+  try {
+    // Use the billing provider to generate the bill
+    final result = await ref.read(billingProvider.notifier).generateBillFromAppointment(
+      int.parse(appointment.id),
+    );
+
+    SmartDialog.dismiss();
+
+    if (result.isSuccess) {
+      SmartDialog.showToast('bill_generated_successfully'.tr());
+      
+      // Refresh both appointments and billing data
+      _refreshAppointments();
+      
+      // Also refresh billing data if the user is on billing screen
+      ref.invalidate(billingProvider);
+      
+      // Show success details
+      _showBillGenerationSuccess(appointment, result.data!);
+    } else {
+      SmartDialog.showToast('failed_to_generate_bill'.tr());
+      _showBillGenerationError(result.error);
+    }
+  } catch (e) {
+    SmartDialog.dismiss();
+    SmartDialog.showToast('failed_to_generate_bill'.tr());
+    _showBillGenerationError(e.toString());
+  }
+}
+
+void _showBillGenerationSuccess(Appointment appointment, Bill bill) {
+  SmartDialog.show(
+    builder: (context) {
+      return AlertDialog(
+        title: Row(
+          children: [
+            Icon(Icons.check_circle, color: AppColors.success),
+            const SizedBox(width: 8),
+            Text('bill_generated'.tr()),
+          ],
+        ),
+        content: SizedBox(
+          width: 400,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('bill_generated_successfully_for'.tr(args: [appointment.patientName])),
+              const SizedBox(height: 16),
+              _buildDetailRow('bill_number'.tr(), bill.billNumber),
+              _buildDetailRow('patient'.tr(), bill.patientName ?? ''),
+              _buildDetailRow('total_amount'.tr(), '${bill.totalAmount} SDG'),
+              _buildDetailRow('due_date'.tr(), 
+                '${bill.dueDate.day}/${bill.dueDate.month}/${bill.dueDate.year}'),
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.success.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: AppColors.success),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.info, color: AppColors.success, size: 16),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'bill_ready_for_payment'.tr(),
+                        style: AppTextStyles.caption.copyWith(color: AppColors.success),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => SmartDialog.dismiss(),
+            child: Text('close'.tr()),
+          ),
+          FilledButton(
+            onPressed: () {
+              SmartDialog.dismiss();
+              // Navigate to billing screen or show payment dialog
+              _navigateToBillingScreen();
+            },
+            child: Text('view_bill'.tr()),
+          ),
+        ],
+      );
+    },
+  );
+}
+
+void _showBillGenerationError(String error) {
+  SmartDialog.show(
+    builder: (context) {
+      return AlertDialog(
+        title: Row(
+          children: [
+            Icon(Icons.error, color: AppColors.error),
+            const SizedBox(width: 8),
+            Text('generation_failed'.tr()),
+          ],
+        ),
+        content: SizedBox(
+          width: 400,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'failed_to_generate_bill_details'.tr(),
+                style: AppTextStyles.body.copyWith(color: AppColors.grey600),
+              ),
+              const SizedBox(height: 8),
+              if (error.isNotEmpty)
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: AppColors.error.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    error,
+                    style: AppTextStyles.caption.copyWith(color: AppColors.error),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => SmartDialog.dismiss(),
+            child: Text('close'.tr()),
+          ),
+          // FilledButton(
+          //   onPressed: () {
+          //     SmartDialog.dismiss();
+          //     _generateBillForAppointment(appointment);
+          //   },
+          //   child: Text('retry'.tr()),
+          // ),
+        ],
+      );
+    },
+  );
+}
+
+void _navigateToBillingScreen() {
+  // This would navigate to the billing screen
+  // For now, we'll just show a toast
+  SmartDialog.showToast('navigating_to_billing'.tr());
+  
+  // In a real implementation, you might use:
+  // ref.read(routerProvider).push('/billing');
+  // or
+  // Navigator.push(context, MaterialPageRoute(builder: (context) => BillingScreen()));
+}
   Widget _buildDetailRow(String label, String value) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
@@ -483,7 +745,7 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 100,
+            width: 120,
             child: Text(
               label,
               style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w600),
@@ -502,18 +764,16 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
     String confirmationTitle = '';
 
     if (newStatus == 'cancelled') {
-      if (appointment.status == 'scheduled') {
-        confirmationTitle = 'confirm_refund'.tr();
-        confirmationMessage = 'refund_appointment_confirmation'
-            .tr(args: [appointment.patientName]);
-      } else {
-        confirmationTitle = 'confirm_cancellation'.tr();
-        confirmationMessage = 'cancel_appointment_confirmation'
-            .tr(args: [appointment.patientName]);
-      }
+      confirmationTitle = 'confirm_cancellation'.tr();
+      confirmationMessage =
+          'cancel_appointment_confirmation'.tr(args: [appointment.patientName]);
     } else if (newStatus == 'scheduled') {
       confirmationTitle = 'confirm_scheduling'.tr();
       confirmationMessage = 'schedule_appointment_confirmation'
+          .tr(args: [appointment.patientName]);
+    } else if (newStatus == 'completed') {
+      confirmationTitle = 'confirm_completion'.tr();
+      confirmationMessage = 'complete_appointment_confirmation'
           .tr(args: [appointment.patientName]);
     }
 
@@ -606,6 +866,7 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
           runSpacing: 8,
           children: [
             SizedBox(width: 150, child: _buildStatusFilter()),
+            SizedBox(width: 140, child: _buildBillFilter()),
           ],
         ),
         const SizedBox(height: 8),
@@ -643,8 +904,10 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
           value: stats.today.toString(),
           icon: Icons.today,
           color: AppColors.success,
-          gradient: const LinearGradient(
-              colors: [Color.fromARGB(255, 52, 158, 73), Color.fromARGB(255, 70, 111, 81)]),
+          gradient: const LinearGradient(colors: [
+            Color.fromARGB(255, 52, 158, 73),
+            Color.fromARGB(255, 70, 111, 81)
+          ]),
           isMobile: isMobile,
         ),
         _StatCard(
@@ -664,6 +927,20 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
           color: AppColors.info,
           gradient: const LinearGradient(
             colors: [Color(0xFF4294F7), Color(0xFF42A5F5)],
+          ),
+          isMobile: isMobile,
+        ),
+        _StatCard(
+          title:
+              'completed'.tr(), // UPDATED: changed from cancelled to completed
+          value: stats.completed.toString(),
+          icon: Icons.check_circle,
+          color: AppColors.success,
+          gradient: const LinearGradient(
+            colors: [
+              Color.fromARGB(255, 52, 158, 73),
+              Color.fromARGB(255, 70, 111, 81)
+            ],
           ),
           isMobile: isMobile,
         ),
@@ -721,6 +998,18 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
           isMobile: isMobile,
         ),
         _LoadStatCard(
+          title: 'completed'.tr(),
+          icon: Icons.check_circle,
+          color: AppColors.success,
+          gradient: const LinearGradient(
+            colors: [
+              Color.fromARGB(255, 52, 158, 73),
+              Color.fromARGB(255, 70, 111, 81)
+            ],
+          ),
+          isMobile: isMobile,
+        ),
+        _LoadStatCard(
           title: 'cancelled'.tr(),
           icon: Icons.cancel,
           color: AppColors.error,
@@ -757,14 +1046,14 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
   int _getCrossAxisCount(BuildContext context) {
     final screenWidth = MediaQuery.sizeOf(context).width;
     if (screenWidth < 480) return 2;
-    if (screenWidth < 768) return 2;
-    return 5;
+    if (screenWidth < 768) return 3;
+    return 6; // Increased to accommodate new stat card
   }
 
   double _getChildAspectRatio(BuildContext context) {
     final screenWidth = MediaQuery.sizeOf(context).width;
     if (screenWidth < 480) return 1.1;
-    return 1.8;
+    return 1.5; // Adjusted for more cards
   }
 }
 
@@ -772,6 +1061,8 @@ class AppointmentDataSource extends DataGridSource {
   AppointmentDataSource({
     required List<Appointment> appointments,
     required this.onViewDetails,
+    required this.canGenerateBill,
+    required this.onGenerateBill,
   }) {
     _appointments = appointments
         .map<DataGridRow>((appointment) => DataGridRow(cells: [
@@ -786,17 +1077,21 @@ class AppointmentDataSource extends DataGridSource {
                   value:
                       '${appointment.appointmentDate.day}/${appointment.appointmentDate.month}/${appointment.appointmentDate.year}'),
               DataGridCell<String>(
-                  columnName: 'type', value: appointment.type.tr()),
+                  columnName: 'type', value: appointment.typeDisplay),
               DataGridCell<Widget>(
                   columnName: 'status', value: _buildStatusChip(appointment)),
               DataGridCell<String>(
                   columnName: 'fee', value: '${appointment.serviceFee} SDG'),
+              DataGridCell<Widget>(
+                  columnName: 'billing', value: _buildBillingChip(appointment)),
             ]))
         .toList();
   }
 
   late List<DataGridRow> _appointments;
   final Function(Appointment) onViewDetails;
+  final bool canGenerateBill;
+  final Function(Appointment) onGenerateBill;
 
   @override
   List<DataGridRow> get rows => _appointments;
@@ -816,35 +1111,97 @@ class AppointmentDataSource extends DataGridSource {
   }
 
   Widget _buildStatusChip(Appointment appointment) {
-    Color statusColor;
-    switch (appointment.status) {
-      case 'pending':
-        statusColor = Colors.orange;
-      case 'scheduled':
-        statusColor = AppColors.info;
-      case 'cancelled':
-        statusColor = AppColors.error;
-      case 'refunded':
-        statusColor = AppColors.warning;
-      default:
-        statusColor = AppColors.grey400;
-    }
-
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
-        color: statusColor.withValues(alpha: 0.1),
+        color: appointment.statusColor.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: statusColor),
+        border: Border.all(color: appointment.statusColor),
       ),
       child: Text(
         appointment.statusDisplay,
         style: TextStyle(
-          color: statusColor,
+          color: appointment.statusColor,
           fontSize: 12,
           fontWeight: FontWeight.w600,
         ),
         textAlign: TextAlign.center,
+      ),
+    );
+  }
+
+  Widget _buildBillingChip(Appointment appointment) {
+    if (appointment.serviceFee <= 0) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: AppColors.grey400.withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.grey400),
+        ),
+        child: Text(
+          'no_fee'.tr(),
+          style: TextStyle(
+            color: AppColors.grey400,
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+          ),
+          textAlign: TextAlign.center,
+        ),
+      );
+    }
+
+    if (appointment.hasBill) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: AppColors.success.withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.success),
+        ),
+        child: Text(
+          'bill_generated'.tr(),
+          style: TextStyle(
+            color: AppColors.success,
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+          ),
+          textAlign: TextAlign.center,
+        ),
+      );
+    }
+
+    // Appointment requires billing but no bill generated
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: AppColors.warning.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.warning),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'needs_bill'.tr(),
+            style: TextStyle(
+              color: AppColors.warning,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          if (canGenerateBill) ...[
+            const SizedBox(width: 4),
+            GestureDetector(
+              onTap: () => onGenerateBill(appointment),
+              child: Icon(
+                Icons.add_circle_outline,
+                size: 14,
+                color: AppColors.warning,
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

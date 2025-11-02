@@ -8,25 +8,51 @@ const {
 } = require('../config/database');
 
 const billingController = {
-  // Generate bill automatically when appointment is created
-  generateAppointmentBill: async (appointmentId, userId) => {
+  // Generate bill for appointment
+  generateBillFromAppointment: async (req, res) => {
     let transactionStarted = false;
-    
+
     try {
-      console.log('💰 Generating bill for appointment:', appointmentId);
-      
+      const { appointment_id } = req.body;
+      const user = req.user;
+
+      console.log('💰 Generating bill for appointment:', appointment_id);
+
+      if (!appointment_id) {
+        return res.status(400).json({
+          success: false,
+          error: 'Appointment ID is required'
+        });
+      }
+
       // Get appointment details
       const appointment = await getOne(`
         SELECT a.*, p.id as patient_id, p.full_name, p.has_insurance, 
-               ms.consultation_fee, ms.full_name as staff_name
+               p.insurance_details, ms.consultation_fee, ms.full_name as staff_name
         FROM appointments a
         JOIN patients p ON a.patient_id = p.id
         JOIN medical_staff ms ON a.medical_staff_id = ms.id
         WHERE a.id = ?
-      `, [appointmentId]);
+      `, [appointment_id]);
 
       if (!appointment) {
-        throw new Error('Appointment not found');
+        return res.status(404).json({
+          success: false,
+          error: 'Appointment not found'
+        });
+      }
+
+      // Check if bill already exists for this appointment
+      const existingBill = await getOne(
+        'SELECT id FROM billing WHERE appointment_id = ?',
+        [appointment_id]
+      );
+
+      if (existingBill) {
+        return res.status(400).json({
+          success: false,
+          error: 'Bill already exists for this appointment'
+        });
       }
 
       await beginTransaction();
@@ -39,6 +65,9 @@ const billingController = {
       const dueDate = new Date();
       dueDate.setDate(dueDate.getDate() + 7);
 
+      const totalAmount = appointment.service_fee || 0;
+      const finalAmount = totalAmount;
+
       // Insert bill
       const billResult = await runQuery(`
         INSERT INTO billing (
@@ -47,12 +76,12 @@ const billingController = {
         ) VALUES (?, ?, ?, datetime('now'), ?, ?, ?, 'pending', ?)
       `, [
         appointment.patient_id,
-        appointmentId,
+        appointment_id,
         billNumber,
         dueDate.toISOString().split('T')[0],
-        appointment.service_fee,
-        appointment.service_fee,
-        userId
+        totalAmount,
+        finalAmount,
+        user.id
       ]);
 
       // Add billing item
@@ -63,25 +92,155 @@ const billingController = {
         ) VALUES (?, 'appointment', ?, ?, ?, 1, ?, ?)
       `, [
         billResult.lastID,
-        appointmentId,
+        appointment_id,
         `${appointment.type} Appointment`,
         `Appointment with ${appointment.staff_name}`,
-        appointment.service_fee,
-        appointment.service_fee
+        totalAmount,
+        totalAmount
       ]);
 
       await commitTransaction();
       transactionStarted = false;
 
+      // Get complete bill details
+      const bill = await getOne(`
+        SELECT b.*, p.full_name as patient_name, p.patient_id as patient_record_id
+        FROM billing b
+        JOIN patients p ON b.patient_id = p.id
+        WHERE b.id = ?
+      `, [billResult.lastID]);
+
       console.log('✅ Bill generated successfully:', billNumber);
-      return billResult.lastID;
+
+      res.json({
+        success: true,
+        message: 'Bill generated successfully',
+        bill
+      });
 
     } catch (error) {
       if (transactionStarted) {
         await rollbackTransaction();
       }
       console.error('❌ Error generating bill:', error);
-      throw error;
+      res.status(500).json({
+        success: false,
+        error: 'Server error generating bill',
+        details: process.env.NODE_ENV === 'development' ? error.message : undefined
+      });
+    }
+  },
+
+  // Create manual bill (not linked to appointment)
+  createManualBill: async (req, res) => {
+    let transactionStarted = false;
+
+    try {
+      const {
+        patient_id,
+        items,
+        total_amount,
+        discount_amount = 0,
+        notes = '',
+        due_days = 7
+      } = req.body;
+
+      const user = req.user;
+
+      if (!patient_id || !items || !total_amount) {
+        return res.status(400).json({
+          success: false,
+          error: 'Patient ID, items, and total amount are required'
+        });
+      }
+
+      // Verify patient exists
+      const patient = await getOne('SELECT id, full_name FROM patients WHERE id = ?', [patient_id]);
+      if (!patient) {
+        return res.status(404).json({
+          success: false,
+          error: 'Patient not found'
+        });
+      }
+
+      await beginTransaction();
+      transactionStarted = true;
+
+      // Generate bill number
+      const billNumber = `BILL-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+      
+      // Calculate due date
+      const dueDate = new Date();
+      dueDate.setDate(dueDate.getDate() + due_days);
+
+      const finalAmount = total_amount - discount_amount;
+
+      // Insert bill
+      const billResult = await runQuery(`
+        INSERT INTO billing (
+          patient_id, bill_number, bill_date, due_date,
+          total_amount, discount_amount, final_amount, 
+          payment_status, notes, created_by_id
+        ) VALUES (?, ?, datetime('now'), ?, ?, ?, ?, 'pending', ?, ?)
+      `, [
+        patient_id,
+        billNumber,
+        dueDate.toISOString().split('T')[0],
+        total_amount,
+        discount_amount,
+        finalAmount,
+        notes,
+        user.id
+      ]);
+
+      // Add billing items
+      for (const item of items) {
+        await runQuery(`
+          INSERT INTO billing_items (
+            billing_id, service_type, service_id, service_name, description,
+            quantity, unit_price, total_price
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `, [
+          billResult.lastID,
+          item.service_type || 'manual',
+          item.service_id || null,
+          item.service_name,
+          item.description || '',
+          item.quantity || 1,
+          item.unit_price,
+          item.total_price
+        ]);
+      }
+
+      await commitTransaction();
+      transactionStarted = false;
+
+      // Get complete bill details
+      const bill = await getOne(`
+        SELECT b.*, p.full_name as patient_name, p.patient_id as patient_record_id
+        FROM billing b
+        JOIN patients p ON b.patient_id = p.id
+        WHERE b.id = ?
+      `, [billResult.lastID]);
+
+      console.log('✅ Manual bill created successfully:', billNumber);
+
+      res.status(201).json({
+        success: true,
+        message: 'Manual bill created successfully',
+        bill
+      });
+
+    } catch (error) {
+      if (transactionStarted) {
+        await rollbackTransaction();
+      }
+      console.error('❌ Error creating manual bill:', error);
+      res.status(500).json({
+        success: false,
+        error: 'Server error creating manual bill',
+        details: process.env.NODE_ENV === 'development' ? error.message : undefined
+      });
     }
   },
 
@@ -315,14 +474,6 @@ const billingController = {
         user.id
       ]);
 
-      // If payment is completed, update appointment status to scheduled
-      if (paymentStatus === 'paid' && bill.appointment_id) {
-        await runQuery(
-          'UPDATE appointments SET status = ? WHERE id = ?',
-          ['scheduled', bill.appointment_id]
-        );
-      }
-
       await commitTransaction();
       transactionStarted = false;
 
@@ -443,14 +594,6 @@ const billingController = {
         notes,
         user.id
       ]);
-
-      // Update appointment status to refunded
-      if (bill.appointment_id) {
-        await runQuery(
-          'UPDATE appointments SET status = ? WHERE id = ?',
-          ['refunded', bill.appointment_id]
-        );
-      }
 
       await commitTransaction();
       transactionStarted = false;
