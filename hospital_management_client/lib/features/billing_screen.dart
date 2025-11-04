@@ -20,7 +20,6 @@ class BillingScreen extends ConsumerStatefulWidget {
 }
 
 class _BillingScreenState extends ConsumerState<BillingScreen> {
-  // ignore: unused_field
   final TextEditingController _searchController = TextEditingController();
   String _selectedStatus = '';
   String _selectedPaymentMethod = '';
@@ -29,13 +28,22 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
 
   // Get current user role - FIXED
   String? get _currentUserRole => ref.watch(userProvider)?.role;
-  
-  // Permission checks - UPDATED
-  bool get _canProcessRefund => _currentUserRole == 'accountant' || _currentUserRole == 'admin';
-  bool get _canProcessPayment => _currentUserRole == 'accountant' || _currentUserRole == 'admin' || _currentUserRole == 'receptionist';
-  bool get _canUpdateInsurance => _currentUserRole == 'accountant' || _currentUserRole == 'admin';
-  bool get _canGenerateBills => _currentUserRole == 'accountant' || _currentUserRole == 'admin' || _currentUserRole == 'receptionist';
-  bool get _canCreateManualBills => _currentUserRole == 'accountant' || _currentUserRole == 'admin';
+
+  // Permission checks
+  bool get _canProcessRefund =>
+      _currentUserRole == 'accountant' || _currentUserRole == 'admin';
+  bool get _canProcessPayment =>
+      _currentUserRole == 'accountant' ||
+      _currentUserRole == 'admin' ||
+      _currentUserRole == 'receptionist';
+  bool get _canUpdateInsurance =>
+      _currentUserRole == 'accountant' || _currentUserRole == 'admin';
+  bool get _canGenerateBills =>
+      _currentUserRole == 'accountant' ||
+      _currentUserRole == 'admin' ||
+      _currentUserRole == 'receptionist';
+  bool get _canCreateManualBills =>
+      _currentUserRole == 'accountant' || _currentUserRole == 'admin';
 
   @override
   void initState() {
@@ -49,9 +57,9 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
   void _refreshData() {
     Future.microtask(() {
       ref.read(billingProvider.notifier).loadBills(
-        status: _selectedStatus,
-        paymentMethod: _selectedPaymentMethod,
-      );
+            status: _selectedStatus,
+            paymentMethod: _selectedPaymentMethod,
+          );
       if (_currentTab == 1) {
         ref.read(billingProvider.notifier).loadInsuranceClaims();
       }
@@ -84,6 +92,9 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
                 error: (error, _) => _buildStatsError(error, isMobile),
               ),
               SizedBox(height: _getGridSpacing(screenSize.height)),
+              // NEW: Horizontal appointments cards
+              _buildAppointmentsCards(),
+              SizedBox(height: _getGridSpacing(screenSize.height)),
               Expanded(
                 child: _buildContent(context, isMobile, billingState),
               ),
@@ -91,16 +102,179 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
           ),
         ),
       ),
-      // ADDED: Floating action button for bill generation
-      floatingActionButton: _canGenerateBills && _currentTab == 0 ? FloatingActionButton(
-        onPressed: _showBillGenerationOptions,
-        backgroundColor: AppColors.primary,
-        child: const Icon(Icons.add, color: Colors.white),
-      ) : null,
+      floatingActionButton: _canGenerateBills && _currentTab == 0
+          ? FloatingActionButton(
+              onPressed: _showBillGenerationOptions,
+              backgroundColor: AppColors.primary,
+              child: const Icon(Icons.add, color: Colors.white),
+            )
+          : null,
     );
   }
 
-  // ADDED: Show bill generation options
+  // NEW: Horizontal appointments cards widget
+  Widget _buildAppointmentsCards() {
+    return FutureBuilder(
+      future: ref.read(appointmentsForBillingProvider({'page': 1}).future),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return SizedBox(
+            height: 140,
+            child: Center(
+              child: LoadingAnimationWidget.threeRotatingDots(
+                color: AppColors.primary,
+                size: 30,
+              ),
+            ),
+          );
+        }
+
+        if (snapshot.hasError ||
+            snapshot.data == null ||
+            snapshot.data!.isEmpty) {
+          return const SizedBox.shrink();
+        }
+
+        final appointments = snapshot.data!;
+
+        return SizedBox(
+          height: 160,
+          child: Center(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('appointments_need_billing'.tr(),
+                    style: AppTextStyles.heading4.copyWith(
+                        color: AppColors.white, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 5),
+                Expanded(
+                  child: ListView.builder(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: appointments.length,
+                    itemBuilder: (context, index) {
+                      final appointment = appointments[index];
+                      return _AppointmentCard(
+                        appointment: appointment,
+                        onTap: () => _showAppointmentActionDialog(appointment),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  // NEW: Show action dialog for appointment
+  void _showAppointmentActionDialog(Appointment appointment) {
+    SmartDialog.show(
+      builder: (context) => AlertDialog(
+        title: Row(
+          children: [
+            Icon(_getAppointmentIcon(appointment.type),
+                color: AppColors.primary),
+            const SizedBox(width: 8),
+            Text('appointment_actions'.tr()),
+          ],
+        ),
+        content: SizedBox(
+          width: 400,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading:
+                    const Icon(Icons.receipt_long, color: AppColors.primary),
+                title: Text('generate_bill'.tr()),
+                subtitle: Text('create_bill_for_this_appointment'.tr()),
+                onTap: () {
+                  SmartDialog.dismiss();
+                  _generateBillForAppointment(appointment);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.visibility, color: AppColors.info),
+                title: Text('view_details'.tr()),
+                subtitle: Text('view_appointment_details'.tr()),
+                onTap: () {
+                  SmartDialog.dismiss();
+                  _showAppointmentDetails(appointment);
+                },
+              ),
+              if (_canCreateManualBills)
+                ListTile(
+                  leading: const Icon(Icons.create, color: AppColors.warning),
+                  title: Text('create_manual_bill'.tr()),
+                  subtitle: Text('create_custom_bill_for_patient'.tr()),
+                  onTap: () {
+                    SmartDialog.dismiss();
+                    _showManualBillDialog(
+                        patientId: int.parse(appointment.patientId));
+                  },
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => SmartDialog.dismiss(),
+            child: Text('cancel'.tr()),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // NEW: Show appointment details
+  void _showAppointmentDetails(Appointment appointment) {
+    SmartDialog.show(
+      builder: (context) => AlertDialog(
+        title: Text('appointment_details'.tr()),
+        content: SizedBox(
+          width: 500,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _buildDetailRow('patient'.tr(), appointment.patientName),
+                _buildDetailRow(
+                    'medical_staff'.tr(), appointment.medicalStaffName),
+                _buildDetailRow('type'.tr(), appointment.typeDisplay),
+                _buildDetailRow(
+                    'service_type'.tr(), appointment.serviceType ?? 'N/A'),
+                // _buildDetailRow('date'.tr(), _formatDate(appointment.appointmentDate)),
+                // _buildDetailRow('time'.tr(), appointment.appointmentTime),
+                _buildDetailRow('status'.tr(), appointment.statusDisplay),
+                _buildDetailRow(
+                    'service_fee'.tr(), '${appointment.serviceFee} SDG'),
+                if (appointment.reason.isNotEmpty)
+                  _buildDetailRow('reason'.tr(), appointment.reason),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => SmartDialog.dismiss(),
+            child: Text('close'.tr()),
+          ),
+          FilledButton(
+            onPressed: () {
+              SmartDialog.dismiss();
+              _generateBillForAppointment(appointment);
+            },
+            child: Text('generate_bill'.tr()),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _showBillGenerationOptions() {
     SmartDialog.show(
       builder: (context) => AlertDialog(
@@ -141,12 +315,12 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
     );
   }
 
-  // ADDED: Show appointments that need billing
   void _showAppointmentsForBilling() {
     SmartDialog.show(
       builder: (context) {
-        final appointmentsAsync = ref.watch(appointmentsForBillingProvider({}));
-        
+        final appointmentsAsync =
+            ref.watch(appointmentsForBillingProvider({'page': 1}));
+
         return AlertDialog(
           title: Text('select_appointment_for_billing'.tr()),
           content: SizedBox(
@@ -159,17 +333,19 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        const Icon(Icons.receipt_long, size: 64, color: Colors.grey),
+                        const Icon(Icons.receipt_long,
+                            size: 64, color: Colors.grey),
                         const SizedBox(height: 16),
                         Text(
                           'no_appointments_need_billing'.tr(),
-                          style: AppTextStyles.heading3.copyWith(color: Colors.grey),
+                          style: AppTextStyles.heading3
+                              .copyWith(color: Colors.grey),
                         ),
                       ],
                     ),
                   );
                 }
-                
+
                 return ListView.builder(
                   itemCount: appointments.length,
                   itemBuilder: (context, index) {
@@ -192,13 +368,16 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
                         subtitle: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('${appointment.typeDisplay} - ${appointment.medicalStaffName}'),
+                            Text(
+                                '${appointment.typeDisplay} - ${appointment.medicalStaffName}'),
                             Text('${appointment.serviceFee} SDG'),
-                            Text('Date: ${_formatDate(appointment.appointmentDate)}'),
+                            Text(
+                                'Date: ${_formatDate(appointment.appointmentDate)}'),
                           ],
                         ),
                         trailing: FilledButton(
-                          onPressed: () => _generateBillForAppointment(appointment),
+                          onPressed: () =>
+                              _generateBillForAppointment(appointment),
                           child: Text('generate_bill'.tr()),
                         ),
                       ),
@@ -228,29 +407,35 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
     );
   }
 
-  // ADDED: Generate bill for appointment
   void _generateBillForAppointment(Appointment appointment) {
     SmartDialog.showLoading(msg: 'generating_bill'.tr());
-    
-    ref.read(billingProvider.notifier).generateBillFromAppointment(int.parse(appointment.id)).then((result) {
+
+    ref
+        .read(billingProvider.notifier)
+        .generateBillFromAppointment(int.parse(appointment.id))
+        .then((result) {
       SmartDialog.dismiss();
-      
+
       if (result.isSuccess) {
         SmartDialog.showToast('bill_generated_successfully'.tr());
         SmartDialog.dismiss(); // Close the appointments dialog
         _refreshData();
       } else {
-        SmartDialog.showToast('error_generating_bill'.tr());
+        SmartDialog.showToast(result.error);
       }
     });
   }
 
-  // ADDED: Show manual bill dialog
-  void _showManualBillDialog() {
-    // Implementation for manual bill creation
-    SmartDialog.showToast('manual_bill_creation'.tr());
+  void _showManualBillDialog({int? patientId}) {
+    SmartDialog.show(
+      builder: (context) => ManualBillDialog(
+        onBillCreated: _refreshData,
+        initialPatientId: patientId,
+      ),
+    );
   }
 
+  // Rest of the existing methods remain the same...
   Widget _buildHeader(bool isMobile) {
     return Row(
       children: [
@@ -393,10 +578,12 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
     );
   }
 
-  Widget _buildContent(BuildContext context, bool isMobile, BillingState billingState) {
+  Widget _buildContent(
+      BuildContext context, bool isMobile, BillingState billingState) {
     return Card(
       elevation: isMobile ? 4 : 8,
-      shape: RoundedRectangleBorder(borderRadius: AppBorderRadius.borderRadiusXL),
+      shape:
+          RoundedRectangleBorder(borderRadius: AppBorderRadius.borderRadiusXL),
       child: Padding(
         padding: isMobile ? const EdgeInsets.all(5) : const EdgeInsets.all(10),
         child: Column(
@@ -444,13 +631,16 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(icon, size: 16, color: isSelected ? Colors.white : AppColors.grey600),
+                Icon(icon,
+                    size: 16,
+                    color: isSelected ? Colors.white : AppColors.grey600),
                 const SizedBox(width: 8),
                 Text(
                   label,
                   style: AppTextStyles.bodySmall.copyWith(
                     color: isSelected ? Colors.white : AppColors.grey600,
-                    fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
+                    fontWeight:
+                        isSelected ? FontWeight.w600 : FontWeight.normal,
                   ),
                 ),
               ],
@@ -492,8 +682,11 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
     final dataSource = BillDataSource(
       bills: billingState.bills,
       onViewDetails: (bill) => _showBillDetails(context, bill),
-      onProcessPayment: _canProcessPayment ? (bill) => _showPaymentDialog(context, bill) : null,
-      onProcessRefund: _canProcessRefund ? (bill) => _showRefundDialog(context, bill) : null,
+      onProcessPayment: _canProcessPayment
+          ? (bill) => _showPaymentDialog(context, bill)
+          : null,
+      onProcessRefund:
+          _canProcessRefund ? (bill) => _showRefundDialog(context, bill) : null,
       currentUserRole: _currentUserRole,
     );
 
@@ -511,7 +704,8 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
         selectionMode: SelectionMode.single,
         onCellTap: (details) {
           if (details.rowColumnIndex.rowIndex > 0) {
-            final bill = billingState.bills[details.rowColumnIndex.rowIndex - 1];
+            final bill =
+                billingState.bills[details.rowColumnIndex.rowIndex - 1];
             _showBillDetails(context, bill);
           }
         },
@@ -534,7 +728,9 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
 
     final dataSource = InsuranceClaimDataSource(
       claims: billingState.insuranceClaims,
-      onUpdateStatus: _canUpdateInsurance ? (claim) => _showUpdateClaimDialog(context, claim) : null,
+      onUpdateStatus: _canUpdateInsurance
+          ? (claim) => _showUpdateClaimDialog(context, claim)
+          : null,
     );
 
     return SfDataGridTheme(
@@ -579,15 +775,16 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
       future: ref.read(billingStatsProvider.future),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
-          return Center(child: CircularProgressIndicator(color: AppColors.primary));
+          return Center(
+              child: CircularProgressIndicator(color: AppColors.primary));
         }
-        
+
         if (snapshot.hasError) {
           return Center(child: Text('error_loading_stats'.tr()));
         }
 
         final stats = snapshot.data as BillingStats;
-        
+
         return Row(
           children: [
             Expanded(
@@ -644,11 +841,14 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
               style: AppTextStyles.heading4.copyWith(color: AppColors.grey800),
             ),
             const SizedBox(height: 16),
-            // This would be implemented with actual data from your API
-            _PaymentMethodRow(method: 'cash'.tr(), amount: 15000, percentage: 40),
-            _PaymentMethodRow(method: 'mobile_banking'.tr(), amount: 10000, percentage: 27),
-            _PaymentMethodRow(method: 'insurance'.tr(), amount: 8000, percentage: 21),
-            _PaymentMethodRow(method: 'card'.tr(), amount: 5000, percentage: 12),
+            _PaymentMethodRow(
+                method: 'cash'.tr(), amount: 15000, percentage: 40),
+            _PaymentMethodRow(
+                method: 'mobile_banking'.tr(), amount: 10000, percentage: 27),
+            _PaymentMethodRow(
+                method: 'insurance'.tr(), amount: 8000, percentage: 21),
+            _PaymentMethodRow(
+                method: 'card'.tr(), amount: 5000, percentage: 12),
           ],
         ),
       ),
@@ -657,7 +857,7 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
 
   Widget _buildRecentTransactions(BillingState billingState) {
     final recentBills = billingState.bills.take(5).toList();
-    
+
     return Card(
       elevation: 4,
       child: Padding(
@@ -688,8 +888,6 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
             style: AppTextStyles.heading3.copyWith(color: AppColors.grey800),
           ),
           const SizedBox(height: 24),
-          
-          // Report Cards
           Wrap(
             spacing: 16,
             runSpacing: 16,
@@ -716,10 +914,7 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
               ),
             ],
           ),
-          
           const SizedBox(height: 32),
-          
-          // Quick Stats
           Card(
             elevation: 4,
             child: Padding(
@@ -729,22 +924,25 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
                 children: [
                   Text(
                     'quick_statistics'.tr(),
-                    style: AppTextStyles.heading4.copyWith(color: AppColors.grey800),
+                    style: AppTextStyles.heading4
+                        .copyWith(color: AppColors.grey800),
                   ),
                   const SizedBox(height: 16),
                   FutureBuilder(
                     future: ref.read(billingStatsProvider.future),
                     builder: (context, snapshot) {
                       if (snapshot.connectionState == ConnectionState.waiting) {
-                        return Center(child: CircularProgressIndicator(color: AppColors.primary));
+                        return Center(
+                            child: CircularProgressIndicator(
+                                color: AppColors.primary));
                       }
-                      
+
                       if (snapshot.hasError) {
                         return Center(child: Text('error_loading_stats'.tr()));
                       }
 
                       final stats = snapshot.data as BillingStats;
-                      
+
                       return Row(
                         children: [
                           Expanded(
@@ -752,9 +950,11 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
                               children: [
                                 Text(
                                   '${stats.pending.count}',
-                                  style: AppTextStyles.heading2.copyWith(color: AppColors.warning),
+                                  style: AppTextStyles.heading2
+                                      .copyWith(color: AppColors.warning),
                                 ),
-                                Text('pending_bills'.tr(), textAlign: TextAlign.center),
+                                Text('pending_bills'.tr(),
+                                    textAlign: TextAlign.center),
                               ],
                             ),
                           ),
@@ -763,9 +963,11 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
                               children: [
                                 Text(
                                   '${stats.paid.count}',
-                                  style: AppTextStyles.heading2.copyWith(color: AppColors.success),
+                                  style: AppTextStyles.heading2
+                                      .copyWith(color: AppColors.success),
                                 ),
-                                Text('paid_bills'.tr(), textAlign: TextAlign.center),
+                                Text('paid_bills'.tr(),
+                                    textAlign: TextAlign.center),
                               ],
                             ),
                           ),
@@ -774,9 +976,11 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
                               children: [
                                 Text(
                                   '${stats.overdue.count}',
-                                  style: AppTextStyles.heading2.copyWith(color: AppColors.error),
+                                  style: AppTextStyles.heading2
+                                      .copyWith(color: AppColors.error),
                                 ),
-                                Text('overdue_bills'.tr(), textAlign: TextAlign.center),
+                                Text('overdue_bills'.tr(),
+                                    textAlign: TextAlign.center),
                               ],
                             ),
                           ),
@@ -797,10 +1001,10 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
     return [
       GridColumn(
         columnName: 'bill_number',
-        width: isMobile ? 120 : 150,
+        width: 120,
         label: Container(
           padding: const EdgeInsets.all(8),
-          alignment: AlignmentDirectional.centerStart,
+          alignment: Alignment.center,
           child: Text('bill_number'.tr(), style: _getHeaderTextStyle()),
         ),
       ),
@@ -810,13 +1014,14 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
         minimumWidth: 150,
         label: Container(
           padding: const EdgeInsets.all(8),
-          alignment: AlignmentDirectional.centerStart,
+          alignment: Alignment.center,
           child: Text('patient'.tr(), style: _getHeaderTextStyle()),
         ),
       ),
       GridColumn(
         columnName: 'amount',
-        width: 120,
+        columnWidthMode: ColumnWidthMode.fitByCellValue,
+        minimumWidth: 100,
         label: Container(
           padding: const EdgeInsets.all(8),
           alignment: AlignmentDirectional.centerEnd,
@@ -825,7 +1030,8 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
       ),
       GridColumn(
         columnName: 'paid',
-        width: 120,
+        columnWidthMode: ColumnWidthMode.fitByCellValue,
+        minimumWidth: 100,
         label: Container(
           padding: const EdgeInsets.all(8),
           alignment: AlignmentDirectional.centerEnd,
@@ -834,7 +1040,8 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
       ),
       GridColumn(
         columnName: 'balance',
-        width: 120,
+        columnWidthMode: ColumnWidthMode.fitByCellValue,
+        minimumWidth: 100,
         label: Container(
           padding: const EdgeInsets.all(8),
           alignment: AlignmentDirectional.centerEnd,
@@ -843,26 +1050,28 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
       ),
       GridColumn(
         columnName: 'status',
-        width: 120,
+        minimumWidth: 100,
         label: Container(
           padding: const EdgeInsets.all(8),
-          alignment: AlignmentDirectional.centerStart,
+          alignment: Alignment.center,
           child: Text('status'.tr(), style: _getHeaderTextStyle()),
         ),
       ),
       GridColumn(
         columnName: 'date',
-        width: 120,
+        columnWidthMode: ColumnWidthMode.fitByCellValue,
+        minimumWidth: 100,
         label: Container(
           padding: const EdgeInsets.all(8),
-          alignment: AlignmentDirectional.centerStart,
+          alignment: Alignment.center,
           child: Text('date'.tr(), style: _getHeaderTextStyle()),
         ),
       ),
       if (!isMobile)
         GridColumn(
           columnName: 'actions',
-          width: 120,
+          columnWidthMode: ColumnWidthMode.lastColumnFill,
+          minimumWidth: 100,
           label: Container(
             padding: const EdgeInsets.all(8),
             alignment: AlignmentDirectional.center,
@@ -879,7 +1088,7 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
         width: isMobile ? 120 : 150,
         label: Container(
           padding: const EdgeInsets.all(8),
-          alignment: AlignmentDirectional.centerStart,
+          alignment: Alignment.center,
           child: Text('claim_number'.tr(), style: _getHeaderTextStyle()),
         ),
       ),
@@ -889,7 +1098,7 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
         minimumWidth: 150,
         label: Container(
           padding: const EdgeInsets.all(8),
-          alignment: AlignmentDirectional.centerStart,
+          alignment: Alignment.center,
           child: Text('patient'.tr(), style: _getHeaderTextStyle()),
         ),
       ),
@@ -898,7 +1107,7 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
         width: 150,
         label: Container(
           padding: const EdgeInsets.all(8),
-          alignment: AlignmentDirectional.centerStart,
+          alignment: Alignment.center,
           child: Text('insurance_company'.tr(), style: _getHeaderTextStyle()),
         ),
       ),
@@ -925,7 +1134,7 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
         width: 120,
         label: Container(
           padding: const EdgeInsets.all(8),
-          alignment: AlignmentDirectional.centerStart,
+          alignment: Alignment.center,
           child: Text('status'.tr(), style: _getHeaderTextStyle()),
         ),
       ),
@@ -942,7 +1151,6 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
     ];
   }
 
-  // Dialog methods
   void _showBillDetails(BuildContext context, Bill bill) {
     SmartDialog.show(
       builder: (context) {
@@ -963,31 +1171,36 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
                 children: [
                   _buildDetailRow('bill_number'.tr(), bill.billNumber),
                   _buildDetailRow('patient'.tr(), bill.patientName ?? ''),
-                  _buildDetailRow('total_amount'.tr(), '${bill.totalAmount} SDG'),
+                  _buildDetailRow(
+                      'total_amount'.tr(), '${bill.totalAmount} SDG'),
                   _buildDetailRow('paid_amount'.tr(), '${bill.paidAmount} SDG'),
                   _buildDetailRow('balance'.tr(), '${bill.balanceAmount} SDG'),
                   _buildDetailRow('payment_status'.tr(), bill.statusDisplay),
-                  _buildDetailRow('payment_method'.tr(), bill.paymentMethod.tr()),
+                  _buildDetailRow(
+                      'payment_method'.tr(), bill.paymentMethod.tr()),
                   if (bill.paymentDate != null)
-                    _buildDetailRow('payment_date'.tr(), 
-                      '${bill.paymentDate!.day}/${bill.paymentDate!.month}/${bill.paymentDate!.year}'),
+                    _buildDetailRow('payment_date'.tr(),
+                        '${bill.paymentDate!.day}/${bill.paymentDate!.month}/${bill.paymentDate!.year}'),
                   if (bill.notes != null && bill.notes!.isNotEmpty)
                     _buildDetailRow('notes'.tr(), bill.notes!),
-                  
                   if (bill.items != null && bill.items!.isNotEmpty) ...[
                     const SizedBox(height: 16),
-                    Text('bill_items'.tr(), style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w600)),
+                    Text('bill_items'.tr(),
+                        style: AppTextStyles.body
+                            .copyWith(fontWeight: FontWeight.w600)),
                     ...bill.items!.map((item) => Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Row(
-                        children: [
-                          Expanded(child: Text(item.serviceName)),
-                          Text('${item.quantity} x ${item.unitPrice} SDG'),
-                          const SizedBox(width: 16),
-                          Text('${item.totalPrice} SDG', style: TextStyle(fontWeight: FontWeight.w600)),
-                        ],
-                      ),
-                    )),
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: Row(
+                            children: [
+                              Expanded(child: Text(item.serviceName)),
+                              Text('${item.quantity} x ${item.unitPrice} SDG'),
+                              const SizedBox(width: 16),
+                              Text('${item.totalPrice} SDG',
+                                  style:
+                                      TextStyle(fontWeight: FontWeight.w600)),
+                            ],
+                          ),
+                        )),
                   ],
                 ],
               ),
@@ -1036,27 +1249,26 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
   }
 
   void _showPaymentDialog(BuildContext context, Bill bill) {
-    // Implementation for payment dialog
     SmartDialog.show(
-      builder: (context) => PaymentDialog(bill: bill, onPaymentProcessed: _refreshData),
+      builder: (context) =>
+          PaymentDialog(bill: bill, onPaymentProcessed: _refreshData),
     );
   }
 
   void _showRefundDialog(BuildContext context, Bill bill) {
-    // Implementation for refund dialog
     SmartDialog.show(
-      builder: (context) => RefundDialog(bill: bill, onRefundProcessed: _refreshData),
+      builder: (context) =>
+          RefundDialog(bill: bill, onRefundProcessed: _refreshData),
     );
   }
 
   void _showUpdateClaimDialog(BuildContext context, InsuranceClaim claim) {
-    // Implementation for updating insurance claim status
     SmartDialog.show(
-      builder: (context) => UpdateClaimDialog(claim: claim, onStatusUpdated: _refreshData),
+      builder: (context) =>
+          UpdateClaimDialog(claim: claim, onStatusUpdated: _refreshData),
     );
   }
 
-  // Report generation methods
   void _generateDailyReport() {
     SmartDialog.showToast('daily_report_generated'.tr());
   }
@@ -1073,7 +1285,6 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
     SmartDialog.showToast('outstanding_report_generated'.tr());
   }
 
-  // Helper methods
   Widget _buildDetailRow(String label, String value) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
@@ -1110,7 +1321,10 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
     );
   }
 
-  Widget _buildEmptyState({required IconData icon, required String title, required String subtitle}) {
+  Widget _buildEmptyState(
+      {required IconData icon,
+      required String title,
+      required String subtitle}) {
     return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -1132,11 +1346,9 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
   }
 
   Future<void> _selectDateRange() async {
-    // Implementation for date range picker
     SmartDialog.showToast('date_range_selection'.tr());
   }
 
-  // ADDED: Helper method to get appointment icon
   IconData _getAppointmentIcon(String type) {
     switch (type) {
       case 'consultation':
@@ -1152,12 +1364,10 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
     }
   }
 
-  // ADDED: Helper method to format date
   String _formatDate(DateTime date) {
     return '${date.day}/${date.month}/${date.year}';
   }
 
-  // Responsive helper methods
   EdgeInsets _getContentPadding(double screenWidth) {
     if (screenWidth < 480) return const EdgeInsets.all(5);
     if (screenWidth < 600) return const EdgeInsets.all(6);
@@ -1345,7 +1555,135 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
   double _getChildAspectRatio(BuildContext context) {
     final screenWidth = MediaQuery.sizeOf(context).width;
     if (screenWidth < 480) return 1.1;
-    return 1.8;
+    return 2.2;
+  }
+}
+
+// NEW: Appointment Card Widget
+class _AppointmentCard extends StatelessWidget {
+  final Appointment appointment;
+  final VoidCallback onTap;
+
+  const _AppointmentCard({
+    required this.appointment,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 250,
+      margin: const EdgeInsets.symmetric(horizontal: 8),
+      child: Card(
+        elevation: 4,
+        shape: RoundedRectangleBorder(
+            borderRadius: AppBorderRadius.borderRadiusLG),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: AppBorderRadius.borderRadiusLG,
+          child: Padding(
+            padding: const EdgeInsets.all(8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(appointment.patientName,
+                    style: AppTextStyles.body
+                        .copyWith(fontWeight: FontWeight.w600),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis),
+                // const SizedBox(height: 5),
+                Row(
+                  children: [
+                    Text(appointment.typeDisplay,
+                        style: AppTextStyles.caption
+                            .copyWith(color: AppColors.info)),
+                    SizedBox(width: 5),
+                    Text(appointment.medicalStaffName,
+                        style: AppTextStyles.caption
+                            .copyWith(color: AppColors.grey600)),
+                  ],
+                ),
+                // const SizedBox(height: 2),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      '${appointment.serviceFee} SDG',
+                      style: AppTextStyles.body.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: _getStatusColor(appointment.status)
+                            .withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                            color: _getStatusColor(appointment.status)),
+                      ),
+                      child: Text(
+                        appointment.statusDisplay,
+                        style: TextStyle(
+                          color: _getStatusColor(appointment.status),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                // const SizedBox(height: 4),
+                Text(
+                  '${_formatDate(appointment.appointmentDate)} • ${appointment.appointmentTime}',
+                  style: AppTextStyles.caption.copyWith(
+                    color: AppColors.grey600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  IconData _getAppointmentIcon(String type) {
+    switch (type) {
+      case 'consultation':
+        return Icons.medical_services;
+      case 'emergency':
+        return Icons.emergency;
+      case 'nurse_service':
+        return Icons.medical_information;
+      case 'checkup':
+        return Icons.monitor_heart;
+      default:
+        return Icons.calendar_today;
+    }
+  }
+
+  Color _getStatusColor(String status) {
+    switch (status) {
+      case 'completed':
+        return AppColors.success;
+      case 'confirmed':
+        return AppColors.info;
+      case 'pending':
+        return AppColors.warning;
+      case 'cancelled':
+        return AppColors.error;
+      default:
+        return AppColors.grey400;
+    }
+  }
+
+  String _formatDate(DateTime date) {
+    return '${date.day}/${date.month}/${date.year}';
   }
 }
 
@@ -1360,15 +1698,23 @@ class BillDataSource extends DataGridSource {
   }) {
     _bills = bills
         .map<DataGridRow>((bill) => DataGridRow(cells: [
-              DataGridCell<String>(columnName: 'bill_number', value: bill.billNumber),
-              DataGridCell<String>(columnName: 'patient', value: bill.patientName ?? ''),
-              DataGridCell<String>(columnName: 'amount', value: '${bill.totalAmount} SDG'),
-              DataGridCell<String>(columnName: 'paid', value: '${bill.paidAmount} SDG'),
-              DataGridCell<String>(columnName: 'balance', value: '${bill.balanceAmount} SDG'),
-              DataGridCell<Widget>(columnName: 'status', value: _buildStatusChip(bill)),
-              DataGridCell<String>(columnName: 'date', value: _formatDate(bill.billDate)),
+              DataGridCell<String>(
+                  columnName: 'bill_number', value: bill.billNumber),
+              DataGridCell<String>(
+                  columnName: 'patient', value: bill.patientName ?? ''),
+              DataGridCell<String>(
+                  columnName: 'amount', value: '${bill.totalAmount} SDG'),
+              DataGridCell<String>(
+                  columnName: 'paid', value: '${bill.paidAmount} SDG'),
+              DataGridCell<String>(
+                  columnName: 'balance', value: '${bill.balanceAmount} SDG'),
+              DataGridCell<Widget>(
+                  columnName: 'status', value: _buildStatusChip(bill)),
+              DataGridCell<String>(
+                  columnName: 'date', value: _formatDate(bill.billDate)),
               if (onProcessPayment != null || onProcessRefund != null)
-                DataGridCell<Widget>(columnName: 'actions', value: _buildActionButtons(bill)),
+                DataGridCell<Widget>(
+                    columnName: 'actions', value: _buildActionButtons(bill)),
             ]))
         .toList();
   }
@@ -1387,11 +1733,11 @@ class BillDataSource extends DataGridSource {
     return DataGridRowAdapter(
         cells: row.getCells().map<Widget>((dataGridCell) {
       return Container(
-        alignment: dataGridCell.columnName == 'amount' || 
-                   dataGridCell.columnName == 'paid' || 
-                   dataGridCell.columnName == 'balance'
+        alignment: dataGridCell.columnName == 'amount' ||
+                dataGridCell.columnName == 'paid' ||
+                dataGridCell.columnName == 'balance'
             ? Alignment.centerRight
-            : AlignmentDirectional.centerStart,
+            : Alignment.center,
         padding: const EdgeInsets.all(8),
         child: dataGridCell.value is Widget
             ? dataGridCell.value
@@ -1459,14 +1805,24 @@ class InsuranceClaimDataSource extends DataGridSource {
   }) {
     _claims = claims
         .map<DataGridRow>((claim) => DataGridRow(cells: [
-              DataGridCell<String>(columnName: 'claim_number', value: claim.claimNumber),
-              DataGridCell<String>(columnName: 'patient', value: claim.patientName ?? ''),
-              DataGridCell<String>(columnName: 'insurance_company', value: claim.insuranceCompany),
-              DataGridCell<String>(columnName: 'claimed_amount', value: '${claim.claimedAmount} SDG'),
-              DataGridCell<String>(columnName: 'approved_amount', value: '${claim.approvedAmount} SDG'),
-              DataGridCell<Widget>(columnName: 'status', value: _buildStatusChip(claim)),
+              DataGridCell<String>(
+                  columnName: 'claim_number', value: claim.claimNumber),
+              DataGridCell<String>(
+                  columnName: 'patient', value: claim.patientName ?? ''),
+              DataGridCell<String>(
+                  columnName: 'insurance_company',
+                  value: claim.insuranceCompany),
+              DataGridCell<String>(
+                  columnName: 'claimed_amount',
+                  value: '${claim.claimedAmount} SDG'),
+              DataGridCell<String>(
+                  columnName: 'approved_amount',
+                  value: '${claim.approvedAmount} SDG'),
+              DataGridCell<Widget>(
+                  columnName: 'status', value: _buildStatusChip(claim)),
               if (onUpdateStatus != null)
-                DataGridCell<Widget>(columnName: 'actions', value: _buildActionButton(claim)),
+                DataGridCell<Widget>(
+                    columnName: 'actions', value: _buildActionButton(claim)),
             ]))
         .toList();
   }
@@ -1482,10 +1838,10 @@ class InsuranceClaimDataSource extends DataGridSource {
     return DataGridRowAdapter(
         cells: row.getCells().map<Widget>((dataGridCell) {
       return Container(
-        alignment: dataGridCell.columnName == 'claimed_amount' || 
-                   dataGridCell.columnName == 'approved_amount'
+        alignment: dataGridCell.columnName == 'claimed_amount' ||
+                dataGridCell.columnName == 'approved_amount'
             ? Alignment.centerRight
-            : AlignmentDirectional.centerStart,
+            : Alignment.center,
         padding: const EdgeInsets.all(8),
         child: dataGridCell.value is Widget
             ? dataGridCell.value
@@ -1510,7 +1866,7 @@ class InsuranceClaimDataSource extends DataGridSource {
           fontWeight: FontWeight.w600,
         ),
         textAlign: TextAlign.center,
-      )
+      ),
     );
   }
 
@@ -1524,7 +1880,189 @@ class InsuranceClaimDataSource extends DataGridSource {
   }
 }
 
-// Supporting Widgets
+// Manual Bill Dialog
+class ManualBillDialog extends ConsumerStatefulWidget {
+  final VoidCallback onBillCreated;
+  final int? initialPatientId;
+
+  const ManualBillDialog({
+    super.key,
+    required this.onBillCreated,
+    this.initialPatientId,
+  });
+
+  @override
+  ConsumerState<ManualBillDialog> createState() => _ManualBillDialogState();
+}
+
+class _ManualBillDialogState extends ConsumerState<ManualBillDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _patientController = TextEditingController();
+  final _totalAmountController = TextEditingController();
+  final _notesController = TextEditingController();
+
+  int? _selectedPatientId;
+  double _totalAmount = 0.0;
+  final double _discountAmount = 0.0;
+  final List<Map<String, dynamic>> _items = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedPatientId = widget.initialPatientId;
+    if (_selectedPatientId != null) {
+      _patientController.text = 'Patient ID: $_selectedPatientId';
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('create_manual_bill'.tr()),
+      content: SizedBox(
+        width: 500,
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                controller: _patientController,
+                decoration: InputDecoration(
+                  labelText: 'patient'.tr(),
+                  suffixIcon: IconButton(
+                    icon: const Icon(Icons.search),
+                    onPressed: _searchPatient,
+                  ),
+                ),
+                validator: (value) {
+                  if (value == null || value.isEmpty) {
+                    return 'patient_required'.tr();
+                  }
+                  return null;
+                },
+                readOnly: true,
+              ),
+              const SizedBox(height: 16),
+              TextFormField(
+                controller: _totalAmountController,
+                decoration: InputDecoration(
+                  labelText: 'total_amount'.tr(),
+                ),
+                keyboardType: TextInputType.number,
+                validator: (value) {
+                  if (value == null || value.isEmpty) {
+                    return 'amount_required'.tr();
+                  }
+                  if (double.tryParse(value) == null) {
+                    return 'valid_amount_required'.tr();
+                  }
+                  return null;
+                },
+                onChanged: (value) {
+                  setState(() {
+                    _totalAmount = double.tryParse(value) ?? 0.0;
+                  });
+                },
+              ),
+              const SizedBox(height: 16),
+              TextFormField(
+                controller: _notesController,
+                decoration: InputDecoration(
+                  labelText: 'notes'.tr(),
+                ),
+                maxLines: 3,
+              ),
+              const SizedBox(height: 16),
+              // Add bill items functionality would go here
+              Text('add_bill_items_here'.tr()),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => SmartDialog.dismiss(),
+          child: Text('cancel'.tr()),
+        ),
+        FilledButton(
+          onPressed: _createManualBill,
+          child: Text('create_bill'.tr()),
+        ),
+      ],
+    );
+  }
+
+  void _searchPatient() {
+    // Implementation for patient search
+    SmartDialog.showToast('patient_search'.tr());
+  }
+
+  void _createManualBill() {
+    if (_formKey.currentState!.validate() && _selectedPatientId != null) {
+      SmartDialog.showLoading(msg: 'creating_bill'.tr());
+
+      final billData = {
+        'patient_id': _selectedPatientId!,
+        'items': _items.isNotEmpty
+            ? _items
+            : [
+                {
+                  'service_name': 'Manual Service',
+                  'description': 'Manual bill creation',
+                  'quantity': 1,
+                  'unit_price': _totalAmount,
+                  'total_price': _totalAmount,
+                }
+              ],
+        'total_amount': _totalAmount,
+        'discount_amount': _discountAmount,
+        'notes': _notesController.text,
+      };
+
+      ref
+          .read(billingProvider.notifier)
+          .createManualBill(
+            patientId: _selectedPatientId!,
+            items: _items.isNotEmpty
+                ? _items
+                : [
+                    {
+                      'service_name': 'Manual Service',
+                      'description': 'Manual bill creation',
+                      'quantity': 1,
+                      'unit_price': _totalAmount,
+                      'total_price': _totalAmount,
+                    }
+                  ],
+            totalAmount: _totalAmount,
+            discountAmount: _discountAmount,
+            notes: _notesController.text,
+          )
+          .then((result) {
+        SmartDialog.dismiss();
+
+        if (result.isSuccess) {
+          SmartDialog.showToast('manual_bill_created'.tr());
+          SmartDialog.dismiss();
+          widget.onBillCreated();
+        } else {
+          SmartDialog.showToast(result.error);
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _patientController.dispose();
+    _totalAmountController.dispose();
+    _notesController.dispose();
+    super.dispose();
+  }
+}
+
+// Supporting Widgets (all the same as before)
 class _StatCard extends StatelessWidget {
   final String title;
   final String value;
@@ -1743,7 +2281,8 @@ class _PaymentMethodRow extends StatelessWidget {
               Expanded(
                 child: Text(
                   method,
-                  style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w500),
+                  style:
+                      AppTextStyles.body.copyWith(fontWeight: FontWeight.w500),
                 ),
               ),
               Text(
@@ -1753,7 +2292,8 @@ class _PaymentMethodRow extends StatelessWidget {
               const SizedBox(width: 16),
               Text(
                 '${percentage.toStringAsFixed(0)}%',
-                style: AppTextStyles.bodySmall.copyWith(color: AppColors.grey600),
+                style:
+                    AppTextStyles.bodySmall.copyWith(color: AppColors.grey600),
               ),
             ],
           ),
@@ -1786,11 +2326,13 @@ class _TransactionRow extends StatelessWidget {
               children: [
                 Text(
                   bill.patientName ?? '',
-                  style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w500),
+                  style:
+                      AppTextStyles.body.copyWith(fontWeight: FontWeight.w500),
                 ),
                 Text(
                   bill.billNumber,
-                  style: AppTextStyles.caption.copyWith(color: AppColors.grey600),
+                  style:
+                      AppTextStyles.caption.copyWith(color: AppColors.grey600),
                 ),
               ],
             ),
@@ -1874,12 +2416,13 @@ class _ReportCard extends StatelessWidget {
   }
 }
 
-// Dialog widgets (simplified implementations)
+// Dialog widgets
 class PaymentDialog extends StatelessWidget {
   final Bill bill;
   final VoidCallback onPaymentProcessed;
 
-  const PaymentDialog({super.key, required this.bill, required this.onPaymentProcessed});
+  const PaymentDialog(
+      {super.key, required this.bill, required this.onPaymentProcessed});
 
   @override
   Widget build(BuildContext context) {
@@ -1917,7 +2460,8 @@ class RefundDialog extends StatelessWidget {
   final Bill bill;
   final VoidCallback onRefundProcessed;
 
-  const RefundDialog({super.key, required this.bill, required this.onRefundProcessed});
+  const RefundDialog(
+      {super.key, required this.bill, required this.onRefundProcessed});
 
   @override
   Widget build(BuildContext context) {
@@ -1955,7 +2499,8 @@ class UpdateClaimDialog extends StatelessWidget {
   final InsuranceClaim claim;
   final VoidCallback onStatusUpdated;
 
-  const UpdateClaimDialog({super.key, required this.claim, required this.onStatusUpdated});
+  const UpdateClaimDialog(
+      {super.key, required this.claim, required this.onStatusUpdated});
 
   @override
   Widget build(BuildContext context) {

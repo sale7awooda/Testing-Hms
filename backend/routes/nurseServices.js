@@ -9,13 +9,13 @@ const routes = [
     path: '/',
     method: 'get',
     controller: nurseServicesController.getNurseServices,
-    permissions: ['hr', 'view']
+    permissions: ['patients', 'view']
   },
   {
     path: '/:id',
     method: 'get',
     controller: nurseServicesController.getNurseServiceById,
-    permissions: ['hr', 'view']
+    permissions: ['patients', 'view']
   },
   {
     path: '/',

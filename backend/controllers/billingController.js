@@ -7,6 +7,49 @@ const {
   rollbackTransaction
 } = require('../config/database');
 
+// Helper function to generate bill number
+const generateBillNumber = async () => {
+  try {
+    // Get current month and day
+    const now = new Date();
+    const month = String(now.getMonth() + 1).padStart(2, '0'); // 01-12
+    const day = String(now.getDate()).padStart(2, '0'); // 01-31
+    const monthDay = `${month}${day}`; // e.g., "1207" for December 7th
+    
+    // Get the last bill number for today to increment the sequence
+    const lastBill = await getOne(`
+      SELECT bill_number FROM billing 
+      WHERE bill_number LIKE ? 
+      ORDER BY id DESC LIMIT 1
+    `, [`BILL-${monthDay}-%`]);
+    
+    let sequence = 1; // Start from 001
+    
+    if (lastBill) {
+      // Extract the sequence number from the last bill
+      const lastBillParts = lastBill.bill_number.split('-');
+      if (lastBillParts.length === 3) {
+        const lastSequence = parseInt(lastBillParts[2]);
+        if (!isNaN(lastSequence)) {
+          sequence = lastSequence + 1;
+        }
+      }
+    }
+    
+    // Format sequence as 3-digit number
+    const sequenceStr = String(sequence).padStart(3, '0');
+    
+    return `BILL-${monthDay}-${sequenceStr}`;
+  } catch (error) {
+    console.error('Error generating bill number:', error);
+    // Fallback to timestamp-based number if there's an error
+    const now = new Date();
+    const month = String(now.getMonth() + 1).padStart(2, '0');
+    const day = String(now.getDate()).padStart(2, '0');
+    return `BILL-${month}${day}-${String(Math.floor(Math.random() * 900) + 100)}`;
+  }
+};
+
 const billingController = {
   // Generate bill for appointment
   generateBillFromAppointment: async (req, res) => {
@@ -58,8 +101,8 @@ const billingController = {
       await beginTransaction();
       transactionStarted = true;
 
-      // Generate bill number
-      const billNumber = `BILL-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+      // Generate bill number using new format
+      const billNumber = await generateBillNumber();
       
       // Calculate due date (7 days from now)
       const dueDate = new Date();
@@ -166,8 +209,8 @@ const billingController = {
       await beginTransaction();
       transactionStarted = true;
 
-      // Generate bill number
-      const billNumber = `BILL-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+      // Generate bill number using new format
+      const billNumber = await generateBillNumber();
       
       // Calculate due date
       const dueDate = new Date();

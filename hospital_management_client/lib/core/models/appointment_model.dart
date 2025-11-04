@@ -290,7 +290,7 @@ class AppointmentStats {
   final int pending;
   final int scheduled;
   final int cancelled;
-  final int completed;
+  final int refunded;
   final int today;
   final int total;
 
@@ -298,7 +298,7 @@ class AppointmentStats {
     required this.pending,
     required this.scheduled,
     required this.cancelled,
-    required this.completed,
+    required this.refunded,
     required this.today,
     required this.total,
   });
@@ -308,7 +308,7 @@ class AppointmentStats {
       pending: json['pending'] ?? 0,
       scheduled: json['scheduled'] ?? 0,
       cancelled: json['cancelled'] ?? 0,
-      completed: json['completed'] ?? 0,
+      refunded: json['refunded'] ?? 0,
       today: json['today'] ?? 0,
       total: json['total'] ?? 0,
     );

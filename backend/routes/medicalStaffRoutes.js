@@ -26,19 +26,19 @@ const routes = [
     path: '/',
     method: 'get',
     controller: medicalStaffController.getMedicalStaff,
-    permissions: ['hr', 'view']
+    permissions: ['patients', 'view']
   },
   {
     path: '/available',
     method: 'get',
     controller: medicalStaffController.getAvailableMedicalStaff,
-    permissions: ['hr', 'view']
+    permissions: ['patients', 'view']
   },
   {
     path: '/:id',
     method: 'get',
     controller: medicalStaffController.getMedicalStaffById,
-    permissions: ['hr', 'view']
+    permissions: ['patients', 'view']
   },
   {
     path: '/',

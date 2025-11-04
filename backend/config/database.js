@@ -211,7 +211,7 @@ const initDatabase = async () => {
         reason TEXT,
         notes TEXT,
         is_emergency BOOLEAN DEFAULT 0,
-        status TEXT CHECK(status IN ('pending', 'scheduled', 'cancelled', 'completed')) DEFAULT 'pending',
+        status TEXT CHECK(status IN ('pending', 'scheduled', 'cancelled', 'refunded')) DEFAULT 'pending',
         service_fee REAL DEFAULT 0,
         created_by_id INTEGER NOT NULL,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
