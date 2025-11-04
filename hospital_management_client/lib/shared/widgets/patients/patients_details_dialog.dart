@@ -135,12 +135,12 @@ class PatientDetailsDialog extends StatelessWidget {
                           patient.gender.tr(),
                           Icons.female_outlined,
                         ),
-                        // if (patient.bloodType != null)
-                        //   _buildInfoCard(
-                        //     'blood_type'.tr(),
-                        //     patient.bloodType!,
-                        //     Icons.bloodtype_outlined,
-                        //   ),
+                        _buildInfoCard(
+                          'insurance'.tr(),
+                          patient.hasInsurance ? 'yes'.tr() : 'no'.tr(),
+                          Icons.credit_card_outlined,
+                          color: patient.hasInsurance ? AppColors.success : AppColors.grey400,
+                        ),
                       ],
                     ),
                     const SizedBox(height: 10),
@@ -166,13 +166,6 @@ class PatientDetailsDialog extends StatelessWidget {
                           patient.address,
                           Icons.location_on_outlined,
                         ),
-                        if (patient.emergencyContacts != null)
-                          _buildInfoCard(
-                            'emergency_contacts'.tr(),
-                            patient.emergencyContacts!,
-                            Icons.emergency_outlined,
-                            isMultiLine: true,
-                          ),
                       ],
                     ),
                     const SizedBox(height: 10),
@@ -200,13 +193,9 @@ class PatientDetailsDialog extends StatelessWidget {
                         Icons.history_outlined,
                       ),
 
-                    if (patient.insuranceDetails != null &&
+                    if (patient.hasInsurance && patient.insuranceDetails != null &&
                         patient.insuranceDetails!.isNotEmpty)
-                      _buildDetailCard(
-                        'insurance_details'.tr(),
-                        patient.insuranceDetails!,
-                        Icons.credit_card_outlined,
-                      ),
+                      _buildInsuranceDetailsCard(patient.insuranceDetails!),
 
                     const SizedBox(height: 10),
 
@@ -344,6 +333,112 @@ class PatientDetailsDialog extends StatelessWidget {
     );
   }
 
+  Widget _buildInsuranceDetailsCard(String insuranceDetails) {
+    final details = _parseInsuranceDetails(insuranceDetails);
+    
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: AppBorderRadius.borderRadiusMD,
+        border: Border.all(color: AppColors.info.withValues(alpha: 0.3)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.05),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.credit_card_outlined,
+                color: AppColors.info,
+                size: 20,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                'insurance_details'.tr(),
+                style: AppTextStyles.body.copyWith(
+                  color: AppColors.info,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (details['provider'] != null)
+            _buildInsuranceDetailRow('provider'.tr(), details['provider']!),
+          if (details['policyNumber'] != null)
+            _buildInsuranceDetailRow('policy_number'.tr(), details['policyNumber']!),
+          if (details['expiryDate'] != null)
+            _buildInsuranceDetailRow('expiry_date'.tr(), details['expiryDate']!),
+          if (details['notes'] != null)
+            _buildInsuranceDetailRow('notes'.tr(), details['notes']!, isMultiLine: true),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInsuranceDetailRow(String label, String value, {bool isMultiLine = false}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 120,
+            child: Text(
+              '$label:',
+              style: AppTextStyles.caption.copyWith(
+                color: AppColors.grey600,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              value,
+              style: AppTextStyles.body,
+              maxLines: isMultiLine ? 3 : 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Map<String, String> _parseInsuranceDetails(String insuranceDetails) {
+    final details = <String, String>{};
+    try {
+      final lines = insuranceDetails.split('\n');
+      for (final line in lines) {
+        if (line.startsWith('Provider:')) {
+          details['provider'] = line.replaceFirst('Provider:', '').trim();
+        } else if (line.startsWith('Policy Number:')) {
+          details['policyNumber'] = line.replaceFirst('Policy Number:', '').trim();
+        } else if (line.startsWith('Expiry Date:')) {
+          details['expiryDate'] = line.replaceFirst('Expiry Date:', '').trim();
+        } else if (line.startsWith('Notes:')) {
+          details['notes'] = line.replaceFirst('Notes:', '').trim();
+        }
+      }
+    } catch (e) {
+      // If parsing fails, put everything in notes
+      details['notes'] = insuranceDetails;
+    }
+    return details;
+  }
+
+  // ... Rest of the existing methods remain the same (buildQuickStatsRow, buildSectionHeader, etc.)
   Widget _buildQuickStatsRow() {
     return Container(
       padding: const EdgeInsets.all(16),
@@ -441,7 +536,7 @@ class PatientDetailsDialog extends StatelessWidget {
   }
 
   Widget _buildInfoCard(String label, String value, IconData icon,
-      {bool isMultiLine = false}) {
+      {bool isMultiLine = false, Color? color}) {
     return Container(
       width: 200,
       padding: const EdgeInsets.all(16),
@@ -464,7 +559,7 @@ class PatientDetailsDialog extends StatelessWidget {
             children: [
               Icon(
                 icon,
-                color: AppColors.primary,
+                color: color ?? AppColors.primary,
                 size: 18,
               ),
               const SizedBox(width: 8),
@@ -485,6 +580,7 @@ class PatientDetailsDialog extends StatelessWidget {
             value,
             style: AppTextStyles.body.copyWith(
               fontWeight: FontWeight.w500,
+              color: color,
             ),
             maxLines: isMultiLine ? 3 : 2,
             overflow: TextOverflow.ellipsis,
@@ -497,7 +593,6 @@ class PatientDetailsDialog extends StatelessWidget {
   Widget _buildNameCard(String label, String value, IconData icon,
       {bool isMultiLine = false}) {
     return Container(
-      // width: 200,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: AppColors.white,

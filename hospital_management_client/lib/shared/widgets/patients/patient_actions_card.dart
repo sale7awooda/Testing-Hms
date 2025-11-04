@@ -26,7 +26,7 @@ class _PatientActionsCardState extends ConsumerState<PatientActionsCard> {
   Widget build(BuildContext context) {
     return Card(
       elevation: 4,
-      margin: const EdgeInsets.all(8),
+      margin: const EdgeInsets.only(left: 8,right: 8,bottom: 8),
       shape: RoundedRectangleBorder(
         borderRadius: AppBorderRadius.borderRadiusLG,
         side: BorderSide(color: AppColors.primary.withValues(alpha: .2)),
@@ -38,14 +38,14 @@ class _PatientActionsCardState extends ConsumerState<PatientActionsCard> {
           children: [
             // Patient Info Header
             _buildPatientInfoHeader(),
-            const SizedBox(height: 5),
+            const SizedBox(height: 10),
 
             // Divider
             Divider(
               color: AppColors.grey400,
               height: 1,
             ),
-            const SizedBox(height: 5),
+            const SizedBox(height: 10),
 
             // Actions Section
             _buildActionsSection(),

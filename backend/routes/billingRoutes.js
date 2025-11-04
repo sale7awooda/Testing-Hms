@@ -1,4 +1,3 @@
-// routes/billingRoutes.js - SEPARATED FROM APPOINTMENTS
 const express = require('express');
 const router = express.Router();
 const billingController = require('../controllers/billingController');
@@ -14,8 +13,12 @@ router.post('/manual-bill', authorize(['accountant', 'admin']), billingControlle
 // Bills routes
 router.get('/bills', billingController.getBills);
 router.get('/bills/:id/details', billingController.getBillDetails);
+router.put('/bills/:id', authorize(['accountant', 'admin']), billingController.updateBill);
 router.post('/bills/:id/payment', authorize(['accountant', 'admin', 'receptionist']), billingController.processPayment);
 router.post('/bills/:id/refund', authorize(['accountant', 'admin']), billingController.processRefund);
+
+// Appointments for billing
+router.get('/appointments/without-bills', billingController.getAppointmentsForBilling);
 
 // Insurance claims routes
 router.get('/insurance-claims', billingController.getInsuranceClaims);

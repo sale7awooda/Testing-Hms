@@ -24,8 +24,12 @@ class _PatientFormDialogState extends ConsumerState<PatientFormDialog> {
   final _ageController = TextEditingController();
   final _symptomsController = TextEditingController();
   final _medicalHistoryController = TextEditingController();
-  final _insuranceDetailsController = TextEditingController();
-  final _emergencyContactsController = TextEditingController();
+  
+  // Insurance details controllers
+  final _insuranceProviderController = TextEditingController();
+  final _policyNumberController = TextEditingController();
+  final _expiryDateController = TextEditingController();
+  final _insuranceNotesController = TextEditingController();
 
   String _selectedGender = 'male';
   String _selectedType = 'outpatient';
@@ -51,11 +55,54 @@ class _PatientFormDialogState extends ConsumerState<PatientFormDialog> {
     _ageController.text = patient.age.toString();
     _symptomsController.text = patient.symptoms ?? '';
     _medicalHistoryController.text = patient.medicalHistory ?? '';
-    _insuranceDetailsController.text = patient.insuranceDetails ?? '';
-    _emergencyContactsController.text = patient.emergencyContacts ?? '';
     _selectedGender = patient.gender;
     _selectedType = patient.type;
     _hasInsurance = patient.hasInsurance;
+
+    // Parse existing insurance details if available
+    if (patient.insuranceDetails != null && patient.insuranceDetails!.isNotEmpty) {
+      _parseInsuranceDetails(patient.insuranceDetails!);
+    }
+  }
+
+  void _parseInsuranceDetails(String insuranceDetails) {
+    try {
+      final lines = insuranceDetails.split('\n');
+      for (final line in lines) {
+        if (line.startsWith('Provider:')) {
+          _insuranceProviderController.text = line.replaceFirst('Provider:', '').trim();
+        } else if (line.startsWith('Policy Number:')) {
+          _policyNumberController.text = line.replaceFirst('Policy Number:', '').trim();
+        } else if (line.startsWith('Expiry Date:')) {
+          _expiryDateController.text = line.replaceFirst('Expiry Date:', '').trim();
+        } else if (line.startsWith('Notes:')) {
+          _insuranceNotesController.text = line.replaceFirst('Notes:', '').trim();
+        }
+      }
+    } catch (e) {
+      // If parsing fails, put the entire content in notes
+      _insuranceNotesController.text = insuranceDetails;
+    }
+  }
+
+  String _formatInsuranceDetails() {
+    if (!_hasInsurance) return '';
+    
+    final details = StringBuffer();
+    if (_insuranceProviderController.text.isNotEmpty) {
+      details.writeln('Provider: ${_insuranceProviderController.text.trim()}');
+    }
+    if (_policyNumberController.text.isNotEmpty) {
+      details.writeln('Policy Number: ${_policyNumberController.text.trim()}');
+    }
+    if (_expiryDateController.text.isNotEmpty) {
+      details.writeln('Expiry Date: ${_expiryDateController.text.trim()}');
+    }
+    if (_insuranceNotesController.text.isNotEmpty) {
+      details.writeln('Notes: ${_insuranceNotesController.text.trim()}');
+    }
+    
+    return details.toString().trim();
   }
 
   @override
@@ -66,8 +113,10 @@ class _PatientFormDialogState extends ConsumerState<PatientFormDialog> {
     _ageController.dispose();
     _symptomsController.dispose();
     _medicalHistoryController.dispose();
-    _insuranceDetailsController.dispose();
-    _emergencyContactsController.dispose();
+    _insuranceProviderController.dispose();
+    _policyNumberController.dispose();
+    _expiryDateController.dispose();
+    _insuranceNotesController.dispose();
     super.dispose();
   }
 
@@ -289,16 +338,6 @@ class _PatientFormDialogState extends ConsumerState<PatientFormDialog> {
                                 return null;
                               },
                             ),
-                            const SizedBox(height: 10),
-
-                            // Emergency Contacts
-                            _buildTextField(
-                              controller: _emergencyContactsController,
-                              label: 'emergency_contacts'.tr(),
-                              icon: Icons.emergency_outlined,
-                              maxLines: 2,
-                              helperText: 'emergency_contacts_helper'.tr(),
-                            ),
                             const SizedBox(height: 15),
 
                             // Medical Information Section
@@ -326,17 +365,73 @@ class _PatientFormDialogState extends ConsumerState<PatientFormDialog> {
                               maxLines: 3,
                               helperText: 'medical_history_helper'.tr(),
                             ),
-                            const SizedBox(height: 10),
+                            const SizedBox(height: 15),
 
-                            // Insurance Details (only show if has insurance)
-                            if (_hasInsurance)
-                              _buildTextField(
-                                controller: _insuranceDetailsController,
-                                label: 'insurance_details'.tr(),
-                                icon: Icons.credit_card_outlined,
-                                maxLines: 2,
-                                helperText: 'insurance_details_helper'.tr(),
+                            // Insurance Details Section (only show if has insurance)
+                            if (_hasInsurance) ...[
+                              _buildSectionHeader(
+                                'insurance_details'.tr(),
+                                Icons.credit_card_outlined,
                               ),
+                              const SizedBox(height: 10),
+
+                              GridView.count(
+                                shrinkWrap: true,
+                                physics: const NeverScrollableScrollPhysics(),
+                                crossAxisCount: 2,
+                                crossAxisSpacing: 10,
+                                mainAxisSpacing: 10,
+                                childAspectRatio: 4.0,
+                                children: [
+                                  // Insurance Provider
+                                  _buildTextField(
+                                    controller: _insuranceProviderController,
+                                    label: 'insurance_provider'.tr(),
+                                    icon: Icons.business_outlined,
+                                    helperText: 'insurance_provider_helper'.tr(),
+                                  ),
+                                  // Policy Number
+                                  _buildTextField(
+                                    controller: _policyNumberController,
+                                    label: 'policy_number'.tr(),
+                                    icon: Icons.numbers_outlined,
+                                    helperText: 'policy_number_helper'.tr(),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+
+                              GridView.count(
+                                shrinkWrap: true,
+                                physics: const NeverScrollableScrollPhysics(),
+                                crossAxisCount: 2,
+                                crossAxisSpacing: 10,
+                                mainAxisSpacing: 10,
+                                childAspectRatio: 4.0,
+                                children: [
+                                  // Expiry Date
+                                  _buildDateField(
+                                    controller: _expiryDateController,
+                                    label: 'expiry_date'.tr(),
+                                    icon: Icons.calendar_today_outlined,
+                                    helperText: 'expiry_date_helper'.tr(),
+                                  ),
+                                  // Empty space for alignment
+                                  const SizedBox(),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+
+                              // Insurance Notes
+                              _buildTextField(
+                                controller: _insuranceNotesController,
+                                label: 'insurance_notes'.tr(),
+                                icon: Icons.notes_outlined,
+                                maxLines: 3,
+                                helperText: 'insurance_notes_helper'.tr(),
+                              ),
+                              const SizedBox(height: 10),
+                            ],
                           ],
                         ),
                       ),
@@ -491,6 +586,66 @@ class _PatientFormDialogState extends ConsumerState<PatientFormDialog> {
         ),
       ],
     );
+  }
+
+  Widget _buildDateField({
+    required TextEditingController controller,
+    required String label,
+    required IconData icon,
+    bool isRequired = false,
+    String? helperText,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (helperText != null) ...[
+          Text(
+            helperText,
+            style: AppTextStyles.caption.copyWith(
+              color: AppColors.grey600,
+            ),
+          ),
+          const SizedBox(height: 4),
+        ],
+        TextFormField(
+          controller: controller,
+          keyboardType: TextInputType.datetime,
+          decoration: InputDecoration(
+            labelText: '$label${isRequired ? ' *' : ''}',
+            prefixIcon: Icon(icon),
+            hintText: 'YYYY-MM-DD',
+            border: OutlineInputBorder(
+              borderRadius: AppBorderRadius.borderRadiusMD,
+              borderSide: BorderSide(color: AppColors.grey400),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: AppBorderRadius.borderRadiusMD,
+              borderSide: BorderSide(color: AppColors.grey400),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: AppBorderRadius.borderRadiusMD,
+              borderSide: BorderSide(color: AppColors.primary, width: 2),
+            ),
+            filled: true,
+            fillColor: AppColors.grey50,
+          ),
+          onTap: () => _selectDate(context, controller),
+          readOnly: true,
+        ),
+      ],
+    );
+  }
+
+  Future<void> _selectDate(BuildContext context, TextEditingController controller) async {
+    final DateTime? picked = await showDatePicker(
+      context: context,
+      initialDate: DateTime.now(),
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+    );
+    if (picked != null) {
+      controller.text = "${picked.year}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}";
+    }
   }
 
   Widget _buildDropdown({
@@ -651,12 +806,8 @@ class _PatientFormDialogState extends ConsumerState<PatientFormDialog> {
               ? null
               : _medicalHistoryController.text.trim(),
           hasInsurance: _hasInsurance,
-          insuranceDetails: _insuranceDetailsController.text.trim().isEmpty
-              ? null
-              : _insuranceDetailsController.text.trim(),
-          emergencyContacts: _emergencyContactsController.text.trim().isEmpty
-              ? null
-              : _emergencyContactsController.text.trim(),
+          insuranceDetails: _formatInsuranceDetails(),
+          emergencyContacts: null, // Removed from form
           createdAt: widget.patient?.createdAt ?? DateTime.now(),
           updatedAt: DateTime.now(),
         );

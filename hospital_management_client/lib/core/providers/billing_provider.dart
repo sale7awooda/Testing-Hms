@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hospital_management_client/core/models/appointment_model.dart' hide Pagination;
 import 'package:hospital_management_client/core/models/billing_model.dart';
@@ -77,25 +78,82 @@ class BillingProvider extends StateNotifier<BillingState> {
     }
   }
 
-  // Create manual bill (not linked to appointment)
-  Future<ApiResult<Bill>> createManualBill({
-    required int patientId,
-    required List<Map<String, dynamic>> items,
-    required double totalAmount,
-    double discountAmount = 0,
-    String notes = '',
-    int dueDays = 7,
-  }) async {
+  // Process complete payment with treasury tracking
+  Future<ApiResult<Bill>> processPayment(int billId, Map<String, dynamic> paymentData) async {
     try {
-      final response = await _apiService.post('/billing/manual-bill', {
-        'patient_id': patientId,
-        'items': items,
-        'total_amount': totalAmount,
-        'discount_amount': discountAmount,
-        'notes': notes,
-        'due_days': dueDays,
-      });
+      final response = await _apiService.post(
+        '/billing/bills/$billId/payment',
+        paymentData
+      );
+      final bill = Bill.fromJson(response.data['bill']);
       
+      // Update treasury records
+      await _updateTreasuryRecords(bill, paymentData, 'income');
+      
+      // Refresh bills list
+      unawaited(loadBills());
+      
+      return ApiResult.success(bill);
+    } catch (e) {
+      return ApiResult.error('Error processing payment: ${e.toString()}');
+    }
+  }
+
+  // Process refund with treasury tracking
+  Future<ApiResult<Bill>> processRefund(int billId, Map<String, dynamic> refundData) async {
+    try {
+      final response = await _apiService.post(
+        '/billing/bills/$billId/refund',
+        refundData
+      );
+      final bill = Bill.fromJson(response.data['bill']);
+      
+      // Update treasury records (deduct from treasury)
+      await _updateTreasuryRecords(bill, refundData, 'expense');
+      
+      // Refresh bills list
+      unawaited(loadBills());
+      
+      return ApiResult.success(bill);
+    } catch (e) {
+      return ApiResult.error('Error processing refund: ${e.toString()}');
+    }
+  }
+
+  // Update treasury records for payment/refund
+  Future<void> _updateTreasuryRecords(
+    Bill bill, 
+    Map<String, dynamic> transactionData, 
+    String type
+  ) async {
+    try {
+      final treasuryData = {
+        'billing_id': bill.id,
+        'patient_id': bill.patientId,
+        'amount': transactionData['amount'],
+        'type': type,
+        'payment_method': transactionData['payment_method'],
+        'bank_name': transactionData['bank_name'],
+        'transaction_id': transactionData['transaction_id'],
+        'reference_number': transactionData['reference_number'],
+        'transaction_date': transactionData['transaction_date'],
+        'notes': transactionData['notes'] ?? '',
+      };
+
+      await _apiService.post('/treasury/record-transaction', treasuryData);
+    } catch (e) {
+      debugPrint ('Error updating treasury records: $e');
+      // Don't throw error here as the main transaction already succeeded
+    }
+  }
+
+  // Update bill details
+  Future<ApiResult<Bill>> updateBill(int billId, Map<String, dynamic> updateData) async {
+    try {
+      final response = await _apiService.put(
+        '/billing/bills/$billId',
+        updateData
+      );
       final bill = Bill.fromJson(response.data['bill']);
       
       // Refresh bills list
@@ -103,7 +161,7 @@ class BillingProvider extends StateNotifier<BillingState> {
       
       return ApiResult.success(bill);
     } catch (e) {
-      return ApiResult.error('Error creating manual bill: ${e.toString()}');
+      return ApiResult.error('Error updating bill: ${e.toString()}');
     }
   }
 
@@ -118,6 +176,7 @@ class BillingProvider extends StateNotifier<BillingState> {
         'page': page,
         'limit': 20,
         'has_bill': false, // Get appointments without bills
+        'status': 'completed', // Only completed appointments
       };
 
       if (dateFrom != null) params['date_from'] = dateFrom;
@@ -187,13 +246,25 @@ class BillingProvider extends StateNotifier<BillingState> {
     }
   }
 
-  // Process payment
-  Future<ApiResult<Bill>> processPayment(int billId, Map<String, dynamic> paymentData) async {
+  // Create manual bill (not linked to appointment)
+  Future<ApiResult<Bill>> createManualBill({
+    required int patientId,
+    required List<Map<String, dynamic>> items,
+    required double totalAmount,
+    double discountAmount = 0,
+    String notes = '',
+    int dueDays = 7,
+  }) async {
     try {
-      final response = await _apiService.post(
-        '/billing/bills/$billId/payment',
-        paymentData
-      );
+      final response = await _apiService.post('/billing/manual-bill', {
+        'patient_id': patientId,
+        'items': items,
+        'total_amount': totalAmount,
+        'discount_amount': discountAmount,
+        'notes': notes,
+        'due_days': dueDays,
+      });
+      
       final bill = Bill.fromJson(response.data['bill']);
       
       // Refresh bills list
@@ -201,25 +272,7 @@ class BillingProvider extends StateNotifier<BillingState> {
       
       return ApiResult.success(bill);
     } catch (e) {
-      return ApiResult.error('Error processing payment: ${e.toString()}');
-    }
-  }
-
-  // Process refund
-  Future<ApiResult<Bill>> processRefund(int billId, Map<String, dynamic> refundData) async {
-    try {
-      final response = await _apiService.post(
-        '/billing/bills/$billId/refund',
-        refundData
-      );
-      final bill = Bill.fromJson(response.data['bill']);
-      
-      // Refresh bills list
-      unawaited(loadBills());
-      
-      return ApiResult.success(bill);
-    } catch (e) {
-      return ApiResult.error('Error processing refund: ${e.toString()}');
+      return ApiResult.error('Error creating manual bill: ${e.toString()}');
     }
   }
 

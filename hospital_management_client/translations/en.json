@@ -12,6 +12,7 @@
   "schedule_nurse_service": "Schedule Nurse Service",
   "book_appointment": "Book Appointment",
   "select_patient": "Select Patient",
+  "select_role": "Select Role",
   "search_patient_name_id": "Search patient by name or ID",
   "failed_to_load_staff": "Failed to load medical staff",
   "failed_to_search_patients": "Failed to search patients",

@@ -286,7 +286,7 @@ const initDatabase = async () => {
     await runQuery(`CREATE INDEX IF NOT EXISTS idx_billing_appointment_id ON billing(appointment_id)`);
     await runQuery(`CREATE INDEX IF NOT EXISTS idx_billing_payment_status ON billing(payment_status)`);
     console.log('✅ Billing table created');
-    
+
     // Billing items table
     await runQuery(`
       CREATE TABLE IF NOT EXISTS billing_items (
@@ -303,7 +303,31 @@ const initDatabase = async () => {
         FOREIGN KEY (billing_id) REFERENCES billing(id) ON DELETE CASCADE
       )
     `);
+    // Treasury transactions table
+    await runQuery(`
+  CREATE TABLE IF NOT EXISTS treasury_transactions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    billing_id INTEGER,
+    patient_id INTEGER NOT NULL,
+    amount REAL NOT NULL,
+    type TEXT CHECK(type IN ('income', 'expense')) NOT NULL,
+    payment_method TEXT CHECK(payment_method IN ('cash', 'card', 'mobile_banking', 'insurance', 'online', 'bank_transfer')) NOT NULL,
+    bank_name TEXT,
+    transaction_id TEXT,
+    reference_number TEXT,
+    transaction_date DATETIME,
+    notes TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (billing_id) REFERENCES billing(id) ON DELETE SET NULL,
+    FOREIGN KEY (patient_id) REFERENCES patients(id)
+  )
+`);
+    console.log('✅ Treasury transactions table created');
 
+    // Create index for better performance
+    await runQuery(`CREATE INDEX IF NOT EXISTS idx_treasury_type ON treasury_transactions(type)`);
+    await runQuery(`CREATE INDEX IF NOT EXISTS idx_treasury_payment_method ON treasury_transactions(payment_method)`);
+    await runQuery(`CREATE INDEX IF NOT EXISTS idx_treasury_date ON treasury_transactions(transaction_date)`);
     // Payment transactions table
     await runQuery(`
       CREATE TABLE IF NOT EXISTS payment_transactions (

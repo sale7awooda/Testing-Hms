@@ -92,7 +92,7 @@ class StatsGridWidget extends StatelessWidget {
     final screenWidth = MediaQuery.sizeOf(context).width;
     if (screenWidth < 480) return 1.1;
     if (screenWidth > 480 && screenWidth < 1024) return 1.5;
-    return 1.9;
+    return 2.2;
   }
 }
 
