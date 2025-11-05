@@ -17,6 +17,12 @@ router.put('/bills/:id', authorize(['accountant', 'admin']), billingController.u
 router.post('/bills/:id/payment', authorize(['accountant', 'admin', 'receptionist']), billingController.processPayment);
 router.post('/bills/:id/refund', authorize(['accountant', 'admin']), billingController.processRefund);
 
+// Treasury routes
+router.get('/treasury/dashboard', authorize(['accountant', 'admin', 'manager']), billingController.getTreasuryDashboard);
+router.post('/treasury/expenses', authorize(['accountant', 'admin']), billingController.recordExpense);
+router.post('/cash-drawer/open', authorize(['accountant', 'admin', 'receptionist']), billingController.openCashDrawer);
+router.post('/cash-drawer/close', authorize(['accountant', 'admin', 'receptionist']), billingController.closeCashDrawer);
+
 // Appointments for billing
 router.get('/appointments/without-bills', billingController.getAppointmentsForBilling);
 

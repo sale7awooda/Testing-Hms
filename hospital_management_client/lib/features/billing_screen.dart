@@ -465,9 +465,7 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
       ),
     );
   }
-
-  // Rest of the existing methods remain similar but updated for new functionality...
-  Widget _buildHeader(bool isMobile) {
+Widget _buildHeader(bool isMobile) {
     return Row(
       children: [
         if (isMobile)
@@ -2149,15 +2147,18 @@ class _CompletePaymentDialogState extends ConsumerState<CompletePaymentDialog> {
 
   String _selectedPaymentMethod = 'cash';
   String? _selectedMobileBankingApp;
+  String? _selectedInsuranceProvider;
   DateTime _transactionDate = DateTime.now();
   double _serviceFee = 0.0;
+  bool _isProcessing = false;
 
   final List<PaymentMethod> _paymentMethods = [
     PaymentMethod(
       id: 'cash',
       name: 'cash',
-      icon: Icons.money,
+      icon: Icons.money_rounded,
       color: AppColors.success,
+      description: 'cash_payment_description',
       fields: [
         PaymentField(type: FieldType.amount, required: true),
         PaymentField(type: FieldType.notes, required: false),
@@ -2167,8 +2168,9 @@ class _CompletePaymentDialogState extends ConsumerState<CompletePaymentDialog> {
     PaymentMethod(
       id: 'mobile_banking',
       name: 'mobile_banking',
-      icon: Icons.phone_iphone,
+      icon: Icons.phone_iphone_rounded,
       color: AppColors.info,
+      description: 'mobile_banking_description',
       fields: [
         PaymentField(type: FieldType.amount, required: true),
         PaymentField(type: FieldType.mobileApp, required: true),
@@ -2180,26 +2182,29 @@ class _CompletePaymentDialogState extends ConsumerState<CompletePaymentDialog> {
     PaymentMethod(
       id: 'insurance',
       name: 'insurance',
-      icon: Icons.medical_services,
+      icon: Icons.medical_services_rounded,
       color: AppColors.secondary,
+      description: 'insurance_payment_description',
       fields: [
         PaymentField(type: FieldType.amount, required: true),
-        PaymentField(type: FieldType.claimNumber, required: true),
         PaymentField(type: FieldType.insuranceProvider, required: true),
         PaymentField(type: FieldType.policyNumber, required: true),
+        PaymentField(type: FieldType.claimNumber, required: true),
         PaymentField(type: FieldType.expiryDate, required: true),
         PaymentField(type: FieldType.notes, required: false),
         PaymentField(type: FieldType.date, required: true),
       ],
     ),
     PaymentMethod(
-      id: 'other',
-      name: 'other',
-      icon: Icons.more_horiz,
+      id: 'card',
+      name: 'card',
+      icon: Icons.credit_card_rounded,
       color: AppColors.warning,
+      description: 'card_payment_description',
       fields: [
         PaymentField(type: FieldType.amount, required: true),
-        PaymentField(type: FieldType.notes, required: true),
+        PaymentField(type: FieldType.transactionId, required: true),
+        PaymentField(type: FieldType.notes, required: false),
         PaymentField(type: FieldType.date, required: true),
       ],
     ),
@@ -2210,7 +2215,6 @@ class _CompletePaymentDialogState extends ConsumerState<CompletePaymentDialog> {
     'Ocash',
     'Fawry',
     'Sahil',
-    // 'Zain bede',
     'My Cashi',
     'Other'
   ];
@@ -2229,14 +2233,6 @@ class _CompletePaymentDialogState extends ConsumerState<CompletePaymentDialog> {
     super.initState();
     _serviceFee = widget.appointment.serviceFee;
     _amountController.text = _serviceFee.toStringAsFixed(2);
-    
-    // Pre-fill insurance details from patient if available
-    _prefillInsuranceDetails();
-  }
-
-  void _prefillInsuranceDetails() {
-    // This would typically come from the patient's insurance details
-    // For now, we'll leave it empty or you can integrate with patient data
   }
 
   PaymentMethod get _currentPaymentMethod => _paymentMethods.firstWhere(
@@ -2245,62 +2241,157 @@ class _CompletePaymentDialogState extends ConsumerState<CompletePaymentDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Row(
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      child: Container(
+        width: 550,
+        decoration: BoxDecoration(
+          color: AppColors.white,
+          borderRadius: AppBorderRadius.borderRadiusXL,
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.2),
+              blurRadius: 25,
+              offset: const Offset(0, 10),
+            ),
+          ],
+        ),
+        child: _isProcessing 
+            ? _buildProcessingState()
+            : Form(
+                key: _formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // Header
+                    _buildHeader(),
+                    // Content
+                    Expanded(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            // Appointment Summary
+                            _buildAppointmentSummary(),
+                            const SizedBox(height: 24),
+                            // Payment Method Selection
+                            _buildPaymentMethodSection(),
+                            const SizedBox(height: 20),
+                            // Dynamic Fields
+                            ..._buildDynamicFields(),
+                          ],
+                        ),
+                      ),
+                    ),
+                    // Actions
+                    _buildActionButtons(),
+                  ],
+                ),
+              ),
+      ),
+    );
+  }
+
+  Widget _buildProcessingState() {
+    return Container(
+      padding: const EdgeInsets.all(40),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.payment, color: AppColors.success),
-          const SizedBox(width: 8),
-          Text('process_payment'.tr()),
+          CircularProgressIndicator(
+            valueColor: AlwaysStoppedAnimation<Color>(AppColors.primary),
+            strokeWidth: 3,
+          ),
+          const SizedBox(height: 20),
+          Text(
+            'processing_payment'.tr(),
+            style: AppTextStyles.heading4.copyWith(
+              color: AppColors.primary,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'please_wait'.tr(),
+            style: AppTextStyles.body.copyWith(
+              color: AppColors.grey600,
+            ),
+            textAlign: TextAlign.center,
+          ),
         ],
       ),
-      content: SizedBox(
-        width: 500,
-        child: Form(
-          key: _formKey,
-          child: SingleChildScrollView(
+    );
+  }
+
+  Widget _buildHeader() {
+    return Container(
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        gradient: AppColors.primaryGradient,
+        borderRadius: const BorderRadius.vertical(
+          top: Radius.circular(16),
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: AppColors.white.withValues(alpha: 0.2),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              Icons.payment_rounded,
+              color: AppColors.white,
+              size: 24,
+            ),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
             child: Column(
-              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Appointment Summary
-                _buildAppointmentSummary(),
-                const SizedBox(height: 20),
-
-                // Payment Method Chips
-                _buildPaymentMethodChips(),
-                const SizedBox(height: 20),
-
-                // Dynamic Fields based on selected payment method
-                ..._buildDynamicFields(),
+                Text(
+                  'process_payment'.tr(),
+                  style: AppTextStyles.heading3.copyWith(
+                    color: AppColors.white,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'complete_payment_for_appointment'.tr(),
+                  style: AppTextStyles.caption.copyWith(
+                    color: AppColors.white.withValues(alpha: 0.9),
+                  ),
+                ),
               ],
             ),
           ),
-        ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => SmartDialog.dismiss(),
-          child: Text('cancel'.tr()),
-        ),
-        FilledButton(
-          onPressed: _processPayment,
-          child: Text('process_payment'.tr()),
-        ),
-      ],
     );
   }
 
   Widget _buildAppointmentSummary() {
     return Card(
       elevation: 2,
+      shape: RoundedRectangleBorder(
+        borderRadius: AppBorderRadius.borderRadiusLG,
+        side: BorderSide(color: AppColors.grey200),
+      ),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                Icon(Icons.calendar_today, color: AppColors.primary, size: 20),
+                Icon(Icons.calendar_today_rounded, 
+                    color: AppColors.primary, size: 20),
                 const SizedBox(width: 8),
                 Text(
                   'appointment_summary'.tr(),
@@ -2311,10 +2402,11 @@ class _CompletePaymentDialogState extends ConsumerState<CompletePaymentDialog> {
                 ),
               ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 16),
             _buildSummaryRow('patient'.tr(), widget.appointment.patientName),
             _buildSummaryRow('service'.tr(), widget.appointment.typeDisplay),
             _buildSummaryRow('staff'.tr(), widget.appointment.medicalStaffName),
+            const Divider(height: 24),
             _buildSummaryRow(
               'service_fee'.tr(),
               '${_serviceFee.toStringAsFixed(2)} SDG',
@@ -2326,52 +2418,110 @@ class _CompletePaymentDialogState extends ConsumerState<CompletePaymentDialog> {
     );
   }
 
-  Widget _buildPaymentMethodChips() {
+  Widget _buildPaymentMethodSection() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'payment_method'.tr(),
-          style: AppTextStyles.body.copyWith(
+          'select_payment_method'.tr(),
+          style: AppTextStyles.heading4.copyWith(
+            color: AppColors.grey800,
             fontWeight: FontWeight.w600,
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 12),
+        Text(
+          'choose_payment_method_description'.tr(),
+          style: AppTextStyles.caption.copyWith(
+            color: AppColors.grey600,
+          ),
+        ),
+        const SizedBox(height: 16),
         Wrap(
-          spacing: 8,
-          runSpacing: 8,
+          spacing: 12,
+          runSpacing: 12,
           children: _paymentMethods.map((method) {
             final isSelected = _selectedPaymentMethod == method.id;
-            return FilterChip(
-              selected: isSelected,
-              label: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(method.icon, size: 16, color: isSelected ? Colors.white : method.color),
-                  const SizedBox(width: 6),
-                  Text(method.name.tr()),
-                ],
-              ),
-              selectedColor: method.color,
-              checkmarkColor: Colors.white,
-              onSelected: (selected) {
-                if (selected) {
-                  setState(() {
-                    _selectedPaymentMethod = method.id;
-                    // Clear fields when changing payment method
-                    _clearDynamicFields();
-                  });
-                }
-              },
-              backgroundColor: method.color.withValues(alpha: 0.1),
-              labelStyle: AppTextStyles.caption.copyWith(
-                color: isSelected ? Colors.white : method.color,
-                fontWeight: FontWeight.w500,
-              ),
-            );
+            return _buildPaymentMethodChip(method, isSelected);
           }).toList(),
         ),
+        if (_currentPaymentMethod.description != null) ...[
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: _currentPaymentMethod.color.withValues(alpha: 0.05),
+              borderRadius: AppBorderRadius.borderRadiusMD,
+              border: Border.all(
+                color: _currentPaymentMethod.color.withValues(alpha: 0.2),
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.info_outline_rounded,
+                  color: _currentPaymentMethod.color,
+                  size: 16,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _currentPaymentMethod.description!.tr(),
+                    style: AppTextStyles.caption.copyWith(
+                      color: _currentPaymentMethod.color,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ],
+    );
+  }
+
+  Widget _buildPaymentMethodChip(PaymentMethod method, bool isSelected) {
+    return FilterChip(
+      selected: isSelected,
+      label: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(method.icon, 
+                size: 18, 
+                color: isSelected ? Colors.white : method.color),
+            const SizedBox(width: 8),
+            Text(
+              method.name.tr(),
+              style: AppTextStyles.bodySmall.copyWith(
+                fontWeight: FontWeight.w500,
+                color: isSelected ? Colors.white : method.color,
+              ),
+            ),
+          ],
+        ),
+      ),
+      selectedColor: method.color,
+      checkmarkColor: Colors.white,
+      onSelected: (selected) {
+        if (selected) {
+          setState(() {
+            _selectedPaymentMethod = method.id;
+            _clearDynamicFields();
+          });
+        }
+      },
+      backgroundColor: method.color.withValues(alpha: 0.1),
+      shape: RoundedRectangleBorder(
+        borderRadius: AppBorderRadius.borderRadiusMD,
+        side: BorderSide(
+          color: isSelected ? method.color : method.color.withValues(alpha: 0.3),
+          width: isSelected ? 2 : 1,
+        ),
+      ),
+      elevation: 2,
+      shadowColor: method.color.withValues(alpha: 0.2),
     );
   }
 
@@ -2379,90 +2529,74 @@ class _CompletePaymentDialogState extends ConsumerState<CompletePaymentDialog> {
     final fields = <Widget>[];
     
     for (final field in _currentPaymentMethod.fields) {
-      switch (field.type) {
-        case FieldType.amount:
-          fields.addAll([
-            _buildAmountField(field.required),
-            const SizedBox(height: 16),
-          ]);
-          break;
-        case FieldType.mobileApp:
-          fields.addAll([
-            _buildMobileBankingAppField(field.required),
-            const SizedBox(height: 16),
-          ]);
-          break;
-        case FieldType.insuranceProvider:
-          fields.addAll([
-            _buildInsuranceProviderField(field.required),
-            const SizedBox(height: 16),
-          ]);
-          break;
-        case FieldType.policyNumber:
-          fields.addAll([
-            _buildPolicyNumberField(field.required),
-            const SizedBox(height: 16),
-          ]);
-          break;
-        case FieldType.claimNumber:
-          fields.addAll([
-            _buildClaimNumberField(field.required),
-            const SizedBox(height: 16),
-          ]);
-          break;
-        case FieldType.expiryDate:
-          fields.addAll([
-            _buildExpiryDateField(field.required),
-            const SizedBox(height: 16),
-          ]);
-          break;
-        case FieldType.transactionId:
-          fields.addAll([
-            _buildTransactionIdField(field.required),
-            const SizedBox(height: 16),
-          ]);
-          break;
-        case FieldType.notes:
-          fields.addAll([
-            _buildNotesField(field.required),
-            const SizedBox(height: 16),
-          ]);
-          break;
-        case FieldType.date:
-          fields.addAll([
-            _buildTransactionDateField(field.required),
-            const SizedBox(height: 16),
-          ]);
-          break;
-      }
+      fields.add(_buildFieldByType(field));
+      fields.add(const SizedBox(height: 16));
     }
     
     return fields;
   }
 
+  Widget _buildFieldByType(PaymentField field) {
+    switch (field.type) {
+      case FieldType.amount:
+        return _buildAmountField(field.required);
+      case FieldType.mobileApp:
+        return _buildMobileBankingAppField(field.required);
+      case FieldType.insuranceProvider:
+        return _buildInsuranceProviderField(field.required);
+      case FieldType.policyNumber:
+        return _buildPolicyNumberField(field.required);
+      case FieldType.claimNumber:
+        return _buildClaimNumberField(field.required);
+      case FieldType.expiryDate:
+        return _buildExpiryDateField(field.required);
+      case FieldType.transactionId:
+        return _buildTransactionIdField(field.required);
+      case FieldType.notes:
+        return _buildNotesField(field.required);
+      case FieldType.date:
+        return _buildTransactionDateField(field.required);
+    }
+  }
+
   Widget _buildAmountField(bool required) {
-    return TextFormField(
-      controller: _amountController,
-      decoration: InputDecoration(
-        labelText: '${'amount'.tr()}${required ? ' *' : ''}',
-        border: const OutlineInputBorder(),
-        prefixIcon: const Icon(Icons.attach_money),
-        suffixText: 'SDG',
-      ),
-      keyboardType: TextInputType.number,
-      validator: (value) {
-        if (value == null || value.isEmpty) {
-          return 'amount_required'.tr();
-        }
-        final amount = double.tryParse(value);
-        if (amount == null) {
-          return 'valid_amount_required'.tr();
-        }
-        if (amount > _serviceFee) {
-          return 'amount_cannot_exceed_service_fee'.tr();
-        }
-        return null;
-      },
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '${'amount'.tr()}${required ? ' *' : ''}',
+          style: AppTextStyles.body.copyWith(
+            fontWeight: FontWeight.w500,
+            color: AppColors.grey800,
+          ),
+        ),
+        const SizedBox(height: 8),
+        TextFormField(
+          controller: _amountController,
+          decoration: InputDecoration(
+            hintText: 'enter_amount'.tr(),
+            border: const OutlineInputBorder(),
+            prefixIcon: const Icon(Icons.attach_money_rounded),
+            suffixText: 'SDG',
+            filled: true,
+            fillColor: AppColors.grey50,
+          ),
+          keyboardType: TextInputType.number,
+          validator: (value) {
+            if (value == null || value.isEmpty) {
+              return 'amount_required'.tr();
+            }
+            final amount = double.tryParse(value);
+            if (amount == null) {
+              return 'valid_amount_required'.tr();
+            }
+            if (amount > _serviceFee) {
+              return 'amount_cannot_exceed_service_fee'.tr();
+            }
+            return null;
+          },
+        ),
+      ],
     );
   }
 
@@ -2474,6 +2608,7 @@ class _CompletePaymentDialogState extends ConsumerState<CompletePaymentDialog> {
           '${'mobile_banking_app'.tr()}${required ? ' *' : ''}',
           style: AppTextStyles.body.copyWith(
             fontWeight: FontWeight.w500,
+            color: AppColors.grey800,
           ),
         ),
         const SizedBox(height: 8),
@@ -2484,7 +2619,13 @@ class _CompletePaymentDialogState extends ConsumerState<CompletePaymentDialog> {
             final isSelected = _selectedMobileBankingApp == app;
             return FilterChip(
               selected: isSelected,
-              label: Text(app),
+              label: Text(
+                app,
+                style: AppTextStyles.caption.copyWith(
+                  fontWeight: FontWeight.w500,
+                  color: isSelected ? Colors.white : AppColors.info,
+                ),
+              ),
               onSelected: (selected) {
                 setState(() {
                   _selectedMobileBankingApp = selected ? app : null;
@@ -2493,9 +2634,11 @@ class _CompletePaymentDialogState extends ConsumerState<CompletePaymentDialog> {
               selectedColor: AppColors.info,
               checkmarkColor: Colors.white,
               backgroundColor: AppColors.info.withValues(alpha: 0.1),
-              labelStyle: AppTextStyles.caption.copyWith(
-                color: isSelected ? Colors.white : AppColors.info,
-                fontWeight: FontWeight.w500,
+              shape: RoundedRectangleBorder(
+                borderRadius: AppBorderRadius.borderRadiusMD,
+                side: BorderSide(
+                  color: isSelected ? AppColors.info : AppColors.info.withValues(alpha: 0.3),
+                ),
               ),
             );
           }).toList(),
@@ -2515,30 +2658,60 @@ class _CompletePaymentDialogState extends ConsumerState<CompletePaymentDialog> {
   }
 
   Widget _buildInsuranceProviderField(bool required) {
-    return DropdownButtonFormField<String>(
-      value: _insuranceProviderController.text.isEmpty ? null : _insuranceProviderController.text,
-      decoration: InputDecoration(
-        labelText: '${'insurance_provider'.tr()}${required ? ' *' : ''}',
-        border: const OutlineInputBorder(),
-        prefixIcon: const Icon(Icons.business),
-      ),
-      items: _insuranceProviders.map((provider) {
-        return DropdownMenuItem(
-          value: provider,
-          child: Text(provider),
-        );
-      }).toList(),
-      onChanged: (value) {
-        setState(() {
-          _insuranceProviderController.text = value ?? '';
-        });
-      },
-      validator: required ? (value) {
-        if (value == null || value.isEmpty) {
-          return 'insurance_provider_required'.tr();
-        }
-        return null;
-      } : null,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '${'insurance_provider'.tr()}${required ? ' *' : ''}',
+          style: AppTextStyles.body.copyWith(
+            fontWeight: FontWeight.w500,
+            color: AppColors.grey800,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: _insuranceProviders.map((provider) {
+            final isSelected = _selectedInsuranceProvider == provider;
+            return FilterChip(
+              selected: isSelected,
+              label: Text(
+                provider,
+                style: AppTextStyles.caption.copyWith(
+                  fontWeight: FontWeight.w500,
+                  color: isSelected ? Colors.white : AppColors.secondary,
+                ),
+              ),
+              onSelected: (selected) {
+                setState(() {
+                  _selectedInsuranceProvider = selected ? provider : null;
+                  _insuranceProviderController.text = provider;
+                });
+              },
+              selectedColor: AppColors.secondary,
+              checkmarkColor: Colors.white,
+              backgroundColor: AppColors.secondary.withValues(alpha: 0.1),
+              shape: RoundedRectangleBorder(
+                borderRadius: AppBorderRadius.borderRadiusMD,
+                side: BorderSide(
+                  color: isSelected ? AppColors.secondary : AppColors.secondary.withValues(alpha: 0.3),
+                ),
+              ),
+            );
+          }).toList(),
+        ),
+        if (required && _selectedInsuranceProvider == null)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              'insurance_provider_required'.tr(),
+              style: AppTextStyles.caption.copyWith(
+                color: AppColors.error,
+              ),
+            ),
+          ),
+      ],
     );
   }
 
@@ -2548,7 +2721,9 @@ class _CompletePaymentDialogState extends ConsumerState<CompletePaymentDialog> {
       decoration: InputDecoration(
         labelText: '${'policy_number'.tr()}${required ? ' *' : ''}',
         border: const OutlineInputBorder(),
-        prefixIcon: const Icon(Icons.numbers),
+        prefixIcon: const Icon(Icons.numbers_rounded),
+        filled: true,
+        fillColor: AppColors.grey50,
       ),
       validator: required ? (value) {
         if (value == null || value.isEmpty) {
@@ -2565,7 +2740,9 @@ class _CompletePaymentDialogState extends ConsumerState<CompletePaymentDialog> {
       decoration: InputDecoration(
         labelText: '${'claim_number'.tr()}${required ? ' *' : ''}',
         border: const OutlineInputBorder(),
-        prefixIcon: const Icon(Icons.receipt_long),
+        prefixIcon: const Icon(Icons.receipt_long_rounded),
+        filled: true,
+        fillColor: AppColors.grey50,
       ),
       validator: required ? (value) {
         if (value == null || value.isEmpty) {
@@ -2583,7 +2760,9 @@ class _CompletePaymentDialogState extends ConsumerState<CompletePaymentDialog> {
         decoration: InputDecoration(
           labelText: '${'expiry_date'.tr()}${required ? ' *' : ''}',
           border: const OutlineInputBorder(),
-          prefixIcon: const Icon(Icons.calendar_today),
+          prefixIcon: const Icon(Icons.calendar_today_rounded),
+          filled: true,
+          fillColor: AppColors.grey50,
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -2596,7 +2775,7 @@ class _CompletePaymentDialogState extends ConsumerState<CompletePaymentDialog> {
                 ? AppTextStyles.body.copyWith(color: AppColors.grey400)
                 : AppTextStyles.body,
             ),
-            const Icon(Icons.arrow_drop_down),
+            const Icon(Icons.arrow_drop_down_rounded),
           ],
         ),
       ),
@@ -2609,7 +2788,9 @@ class _CompletePaymentDialogState extends ConsumerState<CompletePaymentDialog> {
       decoration: InputDecoration(
         labelText: '${'transaction_id'.tr()}${required ? ' *' : ''}',
         border: const OutlineInputBorder(),
-        prefixIcon: const Icon(Icons.confirmation_number),
+        prefixIcon: const Icon(Icons.confirmation_number_rounded),
+        filled: true,
+        fillColor: AppColors.grey50,
       ),
       validator: required ? (value) {
         if (value == null || value.isEmpty) {
@@ -2627,13 +2808,15 @@ class _CompletePaymentDialogState extends ConsumerState<CompletePaymentDialog> {
         decoration: InputDecoration(
           labelText: '${'transaction_date'.tr()}${required ? ' *' : ''}',
           border: const OutlineInputBorder(),
-          prefixIcon: const Icon(Icons.calendar_today),
+          prefixIcon: const Icon(Icons.calendar_today_rounded),
+          filled: true,
+          fillColor: AppColors.grey50,
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text(_formatDate(_transactionDate)),
-            const Icon(Icons.arrow_drop_down),
+            const Icon(Icons.arrow_drop_down_rounded),
           ],
         ),
       ),
@@ -2646,7 +2829,9 @@ class _CompletePaymentDialogState extends ConsumerState<CompletePaymentDialog> {
       decoration: InputDecoration(
         labelText: '${'notes'.tr()}${required ? ' *' : ''}',
         border: const OutlineInputBorder(),
-        prefixIcon: const Icon(Icons.notes),
+        prefixIcon: const Icon(Icons.notes_rounded),
+        filled: true,
+        fillColor: AppColors.grey50,
       ),
       maxLines: 3,
       validator: required ? (value) {
@@ -2658,9 +2843,50 @@ class _CompletePaymentDialogState extends ConsumerState<CompletePaymentDialog> {
     );
   }
 
+  Widget _buildActionButtons() {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppColors.grey50,
+        border: Border(
+          top: BorderSide(color: AppColors.grey200),
+        ),
+        borderRadius: const BorderRadius.vertical(
+          bottom: Radius.circular(16),
+        ),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          TextButton(
+            onPressed: () => SmartDialog.dismiss(),
+            child: Text('cancel'.tr()),
+          ),
+          const SizedBox(width: 12),
+          FilledButton(
+            onPressed: _processPayment,
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.success,
+              foregroundColor: AppColors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.payment_rounded, size: 18),
+                const SizedBox(width: 8),
+                Text('process_payment'.tr()),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildSummaryRow(String label, String value, {bool isAmount = false}) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
         children: [
           SizedBox(
@@ -2725,56 +2951,71 @@ class _CompletePaymentDialogState extends ConsumerState<CompletePaymentDialog> {
     _claimNumberController.clear();
     _notesController.clear();
     _selectedMobileBankingApp = null;
+    _selectedInsuranceProvider = null;
   }
 
-  void _processPayment() {
-    // Validate mobile banking app selection
+  void _processPayment() async {
+    // Validate required chip selections
     if (_selectedPaymentMethod == 'mobile_banking' && _selectedMobileBankingApp == null) {
       SmartDialog.showToast('mobile_app_required'.tr());
       return;
     }
 
+    if (_selectedPaymentMethod == 'insurance' && _selectedInsuranceProvider == null) {
+      SmartDialog.showToast('insurance_provider_required'.tr());
+      return;
+    }
+
     if (_formKey.currentState!.validate()) {
-      final amount = double.parse(_amountController.text);
+      setState(() {
+        _isProcessing = true;
+      });
 
-      if (amount < _serviceFee) {
-        SmartDialog.showToast('complete_amount_required'.tr());
-        return;
-      }
+      try {
+        final amount = double.parse(_amountController.text);
 
-      SmartDialog.showLoading(msg: 'processing_payment'.tr());
+        if (amount < _serviceFee) {
+          SmartDialog.showToast('complete_amount_required'.tr());
+          setState(() {
+            _isProcessing = false;
+          });
+          return;
+        }
 
-      // Prepare payment data based on selected method
-      final paymentData = _preparePaymentData(amount);
+        // Prepare payment data based on selected method
+        final paymentData = _preparePaymentData(amount);
 
-      // First generate bill from appointment
-      ref
-          .read(billingProvider.notifier)
-          .generateBillFromAppointment(int.parse(widget.appointment.id))
-          .then((billResult) {
+        // First generate bill from appointment
+        final billResult = await ref
+            .read(billingProvider.notifier)
+            .generateBillFromAppointment(int.parse(widget.appointment.id));
+
         if (billResult.isSuccess) {
           // Then process payment for the generated bill
           final bill = billResult.data!;
-          return ref
+          final paymentResult = await ref
               .read(billingProvider.notifier)
               .processPayment(bill.id, paymentData);
-        } else {
-          throw Exception(billResult.error);
-        }
-      }).then((paymentResult) {
-        SmartDialog.dismiss();
 
-        if (paymentResult.isSuccess) {
-          SmartDialog.showToast('payment_processed_successfully'.tr());
-          SmartDialog.dismiss();
-          widget.onPaymentProcessed();
+          if (paymentResult.isSuccess) {
+            SmartDialog.showToast('payment_processed_successfully'.tr());
+            SmartDialog.dismiss();
+            widget.onPaymentProcessed();
+          } else {
+            SmartDialog.showToast(paymentResult.error);
+          }
         } else {
-          SmartDialog.showToast(paymentResult.error);
+          SmartDialog.showToast(billResult.error);
         }
-      }).catchError((error) {
-        SmartDialog.dismiss();
+      } catch (error) {
         SmartDialog.showToast('error_processing_payment'.tr());
-      });
+      } finally {
+        if (mounted) {
+          setState(() {
+            _isProcessing = false;
+          });
+        }
+      }
     }
   }
 
@@ -2798,9 +3039,8 @@ class _CompletePaymentDialogState extends ConsumerState<CompletePaymentDialog> {
         baseData['policy_number'] = _policyNumberController.text;
         baseData['expiry_date'] = _expiryDateController.text;
         break;
-      case 'other':
-        // For "other" method, notes are required and serve as details
-        baseData['details'] = _notesController.text;
+      case 'card':
+        baseData['transaction_id'] = _transactionIdController.text;
         break;
     }
 
@@ -2832,6 +3072,7 @@ class PaymentMethod {
   final String name;
   final IconData icon;
   final Color color;
+  final String? description;
   final List<PaymentField> fields;
 
   PaymentMethod({
@@ -2839,6 +3080,7 @@ class PaymentMethod {
     required this.name,
     required this.icon,
     required this.color,
+    this.description,
     required this.fields,
   });
 }
@@ -2864,6 +3106,7 @@ enum FieldType {
   notes,
   date,
 }
+
 // Cancel Appointment Dialog
 class CancelAppointmentDialog extends ConsumerStatefulWidget {
   final Appointment appointment;

@@ -7,6 +7,99 @@ const {
   rollbackTransaction
 } = require('../config/database');
 
+// Enhanced treasury helper functions
+const treasuryHelper = {
+  // Record treasury transaction
+  recordTransaction: async (transactionData) => {
+    try {
+      const result = await runQuery(`
+        INSERT INTO treasury (
+          transaction_type, category, amount, payment_method, reference_number,
+          description, billing_id, patient_id, appointment_id, bank_name,
+          transaction_date, status, created_by_id, notes
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `, [
+        transactionData.transaction_type,
+        transactionData.category,
+        transactionData.amount,
+        transactionData.payment_method,
+        transactionData.reference_number,
+        transactionData.description,
+        transactionData.billing_id,
+        transactionData.patient_id,
+        transactionData.appointment_id,
+        transactionData.bank_name,
+        transactionData.transaction_date,
+        transactionData.status || 'completed',
+        transactionData.created_by_id,
+        transactionData.notes || ''
+      ]);
+
+      return result;
+    } catch (error) {
+      console.error('Error recording treasury transaction:', error);
+      throw error;
+    }
+  },
+
+  // Update cash drawer
+  updateCashDrawer: async (date, amount, type, paymentMethod) => {
+    try {
+      if (paymentMethod === 'cash') {
+        const today = date.split('T')[0];
+        let cashDrawer = await getOne(
+          'SELECT * FROM cash_drawer WHERE date = ? AND status = "open"',
+          [today]
+        );
+
+        if (!cashDrawer) {
+          // Create cash drawer for today if it doesn't exist
+          const result = await runQuery(`
+            INSERT INTO cash_drawer (date, opening_balance, opened_by_id)
+            VALUES (?, 0, 1)
+          `, [today]);
+          cashDrawer = await getOne('SELECT * FROM cash_drawer WHERE id = ?', [result.lastID]);
+        }
+
+        if (type === 'income') {
+          await runQuery(`
+            UPDATE cash_drawer SET 
+              total_cash_sales = total_cash_sales + ?
+            WHERE id = ?
+          `, [amount, cashDrawer.id]);
+        } else if (type === 'expense') {
+          await runQuery(`
+            UPDATE cash_drawer SET 
+              total_cash_refunds = total_cash_refunds + ?
+            WHERE id = ?
+          `, [amount, cashDrawer.id]);
+        }
+      }
+    } catch (error) {
+      console.error('Error updating cash drawer:', error);
+      // Don't throw error as it shouldn't fail the main transaction
+    }
+  },
+
+  // Get current balance
+  getCurrentBalance: async () => {
+    try {
+      const result = await getOne(`
+        SELECT 
+          COALESCE(SUM(CASE WHEN transaction_type = 'income' THEN amount ELSE 0 END), 0) as total_income,
+          COALESCE(SUM(CASE WHEN transaction_type = 'expense' THEN amount ELSE 0 END), 0) as total_expenses,
+          COALESCE(SUM(CASE WHEN transaction_type = 'income' THEN amount ELSE -amount END), 0) as net_balance
+        FROM treasury 
+        WHERE status = 'completed'
+      `);
+      return result;
+    } catch (error) {
+      console.error('Error getting current balance:', error);
+      return { total_income: 0, total_expenses: 0, net_balance: 0 };
+    }
+  }
+};
+
 // Helper function to generate bill number
 const generateBillNumber = async () => {
   try {
@@ -50,34 +143,9 @@ const generateBillNumber = async () => {
   }
 };
 
-// Helper function to record treasury transaction
-const recordTreasuryTransaction = async (transactionData) => {
-  try {
-    await runQuery(`
-      INSERT INTO treasury_transactions (
-        billing_id, patient_id, amount, type, payment_method, bank_name,
-        transaction_id, reference_number, transaction_date, notes
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `, [
-      transactionData.billing_id,
-      transactionData.patient_id,
-      transactionData.amount,
-      transactionData.type, // 'income' or 'expense'
-      transactionData.payment_method,
-      transactionData.bank_name,
-      transactionData.transaction_id,
-      transactionData.reference_number,
-      transactionData.transaction_date,
-      transactionData.notes || ''
-    ]);
-  } catch (error) {
-    console.error('Error recording treasury transaction:', error);
-    throw error;
-  }
-};
-
+// Enhanced billing controller with complete treasury integration
 const billingController = {
-  // Generate bill for appointment
+  // Generate bill for appointment with treasury check
   generateBillFromAppointment: async (req, res) => {
     let transactionStarted = false;
 
@@ -97,7 +165,12 @@ const billingController = {
       // Get appointment details
       const appointment = await getOne(`
         SELECT a.*, p.id as patient_id, p.full_name, p.has_insurance, 
-               p.insurance_details, ms.consultation_fee, ms.full_name as staff_name
+               p.insurance_details, ms.consultation_fee, ms.full_name as staff_name,
+               CASE 
+                 WHEN EXISTS (SELECT 1 FROM billing WHERE appointment_id = a.id AND payment_status = 'paid') THEN 'paid'
+                 WHEN EXISTS (SELECT 1 FROM billing WHERE appointment_id = a.id) THEN 'billed'
+                 ELSE 'unbilled'
+               END as billing_status
         FROM appointments a
         JOIN patients p ON a.patient_id = p.id
         JOIN medical_staff ms ON a.medical_staff_id = ms.id
@@ -111,30 +184,32 @@ const billingController = {
         });
       }
 
-      // Check if bill already exists for this appointment
-      const existingBill = await getOne(
-        'SELECT id FROM billing WHERE appointment_id = ?',
-        [appointment_id]
-      );
-
-      if (existingBill) {
+      // Check billing status
+      if (appointment.billing_status === 'paid') {
         return res.status(400).json({
           success: false,
-          error: 'Bill already exists for this appointment'
+          error: 'This appointment already has a paid bill'
+        });
+      }
+
+      if (appointment.billing_status === 'billed') {
+        return res.status(400).json({
+          success: false,
+          error: 'This appointment already has a bill. Please use the existing bill for payment.'
         });
       }
 
       await beginTransaction();
       transactionStarted = true;
 
-      // Generate bill number using new format
+      // Generate bill number
       const billNumber = await generateBillNumber();
 
       // Calculate due date (7 days from now)
       const dueDate = new Date();
       dueDate.setDate(dueDate.getDate() + 7);
 
-      const totalAmount = appointment.service_fee || 0;
+      const totalAmount = appointment.service_fee || appointment.consultation_fee || 0;
       const finalAmount = totalAmount;
 
       // Insert bill
@@ -168,6 +243,14 @@ const billingController = {
         totalAmount
       ]);
 
+      // Update appointment status to billed
+      await runQuery(`
+        UPDATE appointments SET 
+          status = 'completed',
+          updated_at = datetime('now')
+        WHERE id = ?
+      `, [appointment_id]);
+
       await commitTransaction();
       transactionStarted = false;
 
@@ -200,458 +283,6 @@ const billingController = {
     }
   },
 
-  // Process complete payment with treasury tracking
-  processPayment: async (req, res) => {
-    let transactionStarted = false;
-
-    try {
-      const { id } = req.params;
-      const {
-        amount,
-        payment_method,
-        bank_name,
-        transaction_id,
-        reference_number,
-        transaction_date,
-        notes
-      } = req.body;
-
-      const user = req.user;
-
-      if (!amount || !payment_method) {
-        return res.status(400).json({
-          success: false,
-          error: 'Amount and payment method are required'
-        });
-      }
-
-      await beginTransaction();
-      transactionStarted = true;
-
-      // Get current bill
-      const bill = await getOne(`
-        SELECT b.*, p.id as patient_id, p.full_name, p.patient_id as patient_record_id
-        FROM billing b
-        JOIN patients p ON b.patient_id = p.id
-        WHERE b.id = ?
-      `, [id]);
-
-      if (!bill) {
-        await rollbackTransaction();
-        return res.status(404).json({
-          success: false,
-          error: 'Bill not found'
-        });
-      }
-
-      const paymentAmount = parseFloat(amount);
-      const newPaidAmount = (bill.paid_amount || 0) + paymentAmount;
-      const balance = bill.final_amount - newPaidAmount;
-
-      let paymentStatus = 'partial';
-      if (balance <= 0) {
-        paymentStatus = 'paid';
-
-        // Update appointment status to completed only when fully paid
-        if (bill.appointment_id) {
-          await runQuery(`
-            UPDATE appointments SET 
-              status = 'completed',
-              updated_at = datetime('now')
-            WHERE id = ?
-          `, [bill.appointment_id]);
-        }
-      }
-
-      // Update bill payment
-      await runQuery(`
-        UPDATE billing SET
-          paid_amount = ?,
-          balance_amount = ?,
-          payment_status = ?,
-          payment_method = ?,
-          payment_date = datetime('now'),
-          bank_name = ?,
-          transaction_id = ?,
-          payment_reference = ?,
-          updated_at = datetime('now')
-        WHERE id = ?
-      `, [
-        newPaidAmount,
-        balance,
-        paymentStatus,
-        payment_method,
-        bank_name,
-        transaction_id,
-        reference_number,
-        id
-      ]);
-
-      // Record payment transaction
-      await runQuery(`
-        INSERT INTO payment_transactions (
-          billing_id, amount, payment_method, bank_name,
-          transaction_id, reference_number, transaction_date,
-          notes, created_by_id
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `, [
-        id,
-        paymentAmount,
-        payment_method,
-        bank_name,
-        transaction_id,
-        reference_number,
-        transaction_date,
-        notes,
-        user.id
-      ]);
-
-      // Record treasury transaction (income)
-      await recordTreasuryTransaction({
-        billing_id: id,
-        patient_id: bill.patient_id,
-        amount: paymentAmount,
-        type: 'income',
-        payment_method: payment_method,
-        bank_name: bank_name,
-        transaction_id: transaction_id,
-        reference_number: reference_number,
-        transaction_date: transaction_date,
-        notes: notes || `Payment for bill ${bill.bill_number}`
-      });
-
-      await commitTransaction();
-      transactionStarted = false;
-
-      const updatedBill = await getOne(`
-        SELECT b.*, p.full_name, p.patient_id
-        FROM billing b
-        JOIN patients p ON b.patient_id = p.id
-        WHERE b.id = ?
-      `, [id]);
-
-      console.log('✅ Payment processed successfully for bill:', bill.bill_number);
-
-      res.json({
-        success: true,
-        message: 'Payment processed successfully',
-        bill: updatedBill
-      });
-
-    } catch (error) {
-      if (transactionStarted) {
-        await rollbackTransaction();
-      }
-      console.error('Process payment error:', error);
-      res.status(500).json({
-        success: false,
-        error: 'Server error processing payment'
-      });
-    }
-  },
-
-  // Process refund with treasury tracking
-  processRefund: async (req, res) => {
-    let transactionStarted = false;
-
-    try {
-      const { id } = req.params;
-      const {
-        refund_amount,
-        refund_method,
-        reference_number,
-        reason,
-        notes
-      } = req.body;
-
-      const user = req.user;
-
-      // Only accountant/admin can process refunds
-      if (user.role !== 'accountant' && user.role !== 'admin') {
-        return res.status(403).json({
-          success: false,
-          error: 'Only accountants or admins can process refunds'
-        });
-      }
-
-      if (!refund_amount || !refund_method || !reason) {
-        return res.status(400).json({
-          success: false,
-          error: 'Refund amount, method and reason are required'
-        });
-      }
-
-      await beginTransaction();
-      transactionStarted = true;
-
-      // Get current bill
-      const bill = await getOne(`
-        SELECT b.*, p.id as patient_id
-        FROM billing b
-        JOIN patients p ON b.patient_id = p.id
-        WHERE b.id = ?
-      `, [id]);
-
-      if (!bill) {
-        await rollbackTransaction();
-        return res.status(404).json({
-          success: false,
-          error: 'Bill not found'
-        });
-      }
-
-      const refundAmount = parseFloat(refund_amount);
-
-      if (refundAmount > bill.paid_amount) {
-        await rollbackTransaction();
-        return res.status(400).json({
-          success: false,
-          error: 'Refund amount cannot exceed paid amount'
-        });
-      }
-
-      // Update bill for refund
-      const newPaidAmount = bill.paid_amount - refundAmount;
-      const newBalance = bill.final_amount - newPaidAmount;
-
-      await runQuery(`
-        UPDATE billing SET
-          paid_amount = ?,
-          balance_amount = ?,
-          payment_status = ?,
-          refund_amount = ?,
-          refund_reason = ?,
-          refund_date = datetime('now'),
-          refunded_by_id = ?,
-          updated_at = datetime('now')
-        WHERE id = ?
-      `, [
-        newPaidAmount,
-        newBalance,
-        'refunded',
-        refundAmount,
-        reason,
-        user.id,
-        id
-      ]);
-
-      // Record refund transaction
-      await runQuery(`
-        INSERT INTO refund_transactions (
-          billing_id, amount, refund_method, reference_number,
-          reason, notes, processed_by_id
-        ) VALUES (?, ?, ?, ?, ?, ?, ?)
-      `, [
-        id,
-        refundAmount,
-        refund_method,
-        reference_number,
-        reason,
-        notes,
-        user.id
-      ]);
-
-      // Record treasury transaction (expense - deduction)
-      await recordTreasuryTransaction({
-        billing_id: id,
-        patient_id: bill.patient_id,
-        amount: refundAmount,
-        type: 'expense',
-        payment_method: refund_method,
-        bank_name: null,
-        transaction_id: null,
-        reference_number: reference_number,
-        transaction_date: new Date().toISOString(),
-        notes: notes || `Refund for bill ${bill.bill_number}: ${reason}`
-      });
-
-      await commitTransaction();
-      transactionStarted = false;
-
-      const updatedBill = await getOne(`
-        SELECT b.*, p.full_name, p.patient_id
-        FROM billing b
-        JOIN patients p ON b.patient_id = p.id
-        WHERE b.id = ?
-      `, [id]);
-
-      console.log('✅ Refund processed successfully for bill:', bill.bill_number);
-
-      res.json({
-        success: true,
-        message: 'Refund processed successfully',
-        bill: updatedBill
-      });
-
-    } catch (error) {
-      if (transactionStarted) {
-        await rollbackTransaction();
-      }
-      console.error('Process refund error:', error);
-      res.status(500).json({
-        success: false,
-        error: 'Server error processing refund'
-      });
-    }
-  },
-
-  // Update bill details
-  updateBill: async (req, res) => {
-    let transactionStarted = false;
-
-    try {
-      const { id } = req.params;
-      const {
-        total_amount,
-        discount_amount,
-        notes
-      } = req.body;
-
-      const user = req.user;
-
-      // Only accountant/admin can update bills
-      if (user.role !== 'accountant' && user.role !== 'admin') {
-        return res.status(403).json({
-          success: false,
-          error: 'Only accountants or admins can update bills'
-        });
-      }
-
-      await beginTransaction();
-      transactionStarted = true;
-
-      // Get current bill
-      const bill = await getOne('SELECT * FROM billing WHERE id = ?', [id]);
-      if (!bill) {
-        await rollbackTransaction();
-        return res.status(404).json({
-          success: false,
-          error: 'Bill not found'
-        });
-      }
-
-      const newTotalAmount = parseFloat(total_amount) || bill.total_amount;
-      const newDiscountAmount = parseFloat(discount_amount) || bill.discount_amount;
-      const newFinalAmount = newTotalAmount - newDiscountAmount;
-
-      // Recalculate balance based on new amounts
-      const newBalance = newFinalAmount - bill.paid_amount;
-
-      let paymentStatus = bill.payment_status;
-      if (newBalance <= 0 && bill.paid_amount > 0) {
-        paymentStatus = 'paid';
-      } else if (bill.paid_amount > 0 && bill.paid_amount < newFinalAmount) {
-        paymentStatus = 'partial';
-      } else if (bill.paid_amount === 0) {
-        paymentStatus = 'pending';
-      }
-
-      // Update bill
-      await runQuery(`
-        UPDATE billing SET
-          total_amount = ?,
-          discount_amount = ?,
-          final_amount = ?,
-          balance_amount = ?,
-          payment_status = ?,
-          notes = ?,
-          updated_at = datetime('now')
-        WHERE id = ?
-      `, [
-        newTotalAmount,
-        newDiscountAmount,
-        newFinalAmount,
-        newBalance,
-        paymentStatus,
-        notes,
-        id
-      ]);
-
-      await commitTransaction();
-      transactionStarted = false;
-
-      const updatedBill = await getOne(`
-        SELECT b.*, p.full_name, p.patient_id
-        FROM billing b
-        JOIN patients p ON b.patient_id = p.id
-        WHERE b.id = ?
-      `, [id]);
-
-      console.log('✅ Bill updated successfully:', bill.bill_number);
-
-      res.json({
-        success: true,
-        message: 'Bill updated successfully',
-        bill: updatedBill
-      });
-
-    } catch (error) {
-      if (transactionStarted) {
-        await rollbackTransaction();
-      }
-      console.error('Update bill error:', error);
-      res.status(500).json({
-        success: false,
-        error: 'Server error updating bill'
-      });
-    }
-  },
-
-  // Get appointments without bills for billing
-  getAppointmentsForBilling: async (req, res) => {
-    try {
-      const {
-        page = 1,
-        limit = 20,
-        date_from,
-        date_to
-      } = req.query;
-
-      const offset = (page - 1) * limit;
-
-      let query = `
-        SELECT a.*, p.full_name as patient_name, p.patient_id,
-               ms.full_name as medical_staff_name, ms.consultation_fee,
-               ms.specialization
-        FROM appointments a
-        JOIN patients p ON a.patient_id = p.id
-        JOIN medical_staff ms ON a.medical_staff_id = ms.id
-        WHERE a.status = 'completed'
-        AND NOT EXISTS (
-          SELECT 1 FROM billing b WHERE b.appointment_id = a.id
-        )
-      `;
-
-      const params = [];
-
-      if (date_from) {
-        query += ' AND DATE(a.appointment_date) >= ?';
-        params.push(date_from);
-      }
-
-      if (date_to) {
-        query += ' AND DATE(a.appointment_date) <= ?';
-        params.push(date_to);
-      }
-
-      query += ' ORDER BY a.appointment_date DESC LIMIT ? OFFSET ?';
-      params.push(parseInt(limit), offset);
-
-      const appointments = await getQuery(query, params);
-
-      res.json({
-        success: true,
-        appointments
-      });
-
-    } catch (error) {
-      console.error('Get appointments for billing error:', error);
-      res.status(500).json({
-        success: false,
-        error: 'Server error fetching appointments for billing'
-      });
-    }
-  },
   // Create manual bill (not linked to appointment)
   createManualBill: async (req, res) => {
     let transactionStarted = false;
@@ -906,7 +537,109 @@ const billingController = {
     }
   },
 
-  // Process payment
+  // Update bill details
+  updateBill: async (req, res) => {
+    let transactionStarted = false;
+
+    try {
+      const { id } = req.params;
+      const {
+        total_amount,
+        discount_amount,
+        notes
+      } = req.body;
+
+      const user = req.user;
+
+      // Only accountant/admin can update bills
+      if (user.role !== 'accountant' && user.role !== 'admin') {
+        return res.status(403).json({
+          success: false,
+          error: 'Only accountants or admins can update bills'
+        });
+      }
+
+      await beginTransaction();
+      transactionStarted = true;
+
+      // Get current bill
+      const bill = await getOne('SELECT * FROM billing WHERE id = ?', [id]);
+      if (!bill) {
+        await rollbackTransaction();
+        return res.status(404).json({
+          success: false,
+          error: 'Bill not found'
+        });
+      }
+
+      const newTotalAmount = parseFloat(total_amount) || bill.total_amount;
+      const newDiscountAmount = parseFloat(discount_amount) || bill.discount_amount;
+      const newFinalAmount = newTotalAmount - newDiscountAmount;
+
+      // Recalculate balance based on new amounts
+      const newBalance = newFinalAmount - bill.paid_amount;
+
+      let paymentStatus = bill.payment_status;
+      if (newBalance <= 0 && bill.paid_amount > 0) {
+        paymentStatus = 'paid';
+      } else if (bill.paid_amount > 0 && bill.paid_amount < newFinalAmount) {
+        paymentStatus = 'partial';
+      } else if (bill.paid_amount === 0) {
+        paymentStatus = 'pending';
+      }
+
+      // Update bill
+      await runQuery(`
+        UPDATE billing SET
+          total_amount = ?,
+          discount_amount = ?,
+          final_amount = ?,
+          balance_amount = ?,
+          payment_status = ?,
+          notes = ?,
+          updated_at = datetime('now')
+        WHERE id = ?
+      `, [
+        newTotalAmount,
+        newDiscountAmount,
+        newFinalAmount,
+        newBalance,
+        paymentStatus,
+        notes,
+        id
+      ]);
+
+      await commitTransaction();
+      transactionStarted = false;
+
+      const updatedBill = await getOne(`
+        SELECT b.*, p.full_name, p.patient_id
+        FROM billing b
+        JOIN patients p ON b.patient_id = p.id
+        WHERE b.id = ?
+      `, [id]);
+
+      console.log('✅ Bill updated successfully:', bill.bill_number);
+
+      res.json({
+        success: true,
+        message: 'Bill updated successfully',
+        bill: updatedBill
+      });
+
+    } catch (error) {
+      if (transactionStarted) {
+        await rollbackTransaction();
+      }
+      console.error('Update bill error:', error);
+      res.status(500).json({
+        success: false,
+        error: 'Server error updating bill'
+      });
+    }
+  },
+
+  // Process complete payment with full treasury integration
   processPayment: async (req, res) => {
     let transactionStarted = false;
 
@@ -934,8 +667,16 @@ const billingController = {
       await beginTransaction();
       transactionStarted = true;
 
-      // Get current bill
-      const bill = await getOne('SELECT * FROM billing WHERE id = ?', [id]);
+      // Get current bill with appointment details
+      const bill = await getOne(`
+        SELECT b.*, p.id as patient_id, p.full_name, p.patient_id as patient_record_id,
+               a.id as appointment_id, a.type as appointment_type
+        FROM billing b
+        JOIN patients p ON b.patient_id = p.id
+        LEFT JOIN appointments a ON b.appointment_id = a.id
+        WHERE b.id = ?
+      `, [id]);
+
       if (!bill) {
         await rollbackTransaction();
         return res.status(404).json({
@@ -944,19 +685,20 @@ const billingController = {
         });
       }
 
-      const newPaidAmount = (bill.paid_amount || 0) + parseFloat(amount);
-      const balance = bill.final_amount - newPaidAmount;
+      const paymentAmount = parseFloat(amount);
+      const newPaidAmount = (bill.paid_amount || 0) + paymentAmount;
 
       let paymentStatus = 'partial';
-      if (balance <= 0) {
+      if (newPaidAmount >= bill.final_amount) {
         paymentStatus = 'paid';
+      } else if (newPaidAmount > 0) {
+        paymentStatus = 'partial';
       }
 
       // Update bill payment
       await runQuery(`
         UPDATE billing SET
           paid_amount = ?,
-          balance_amount = ?,
           payment_status = ?,
           payment_method = ?,
           payment_date = datetime('now'),
@@ -967,7 +709,6 @@ const billingController = {
         WHERE id = ?
       `, [
         newPaidAmount,
-        balance,
         paymentStatus,
         payment_method,
         bank_name,
@@ -977,7 +718,7 @@ const billingController = {
       ]);
 
       // Record payment transaction
-      await runQuery(`
+      const paymentTransaction = await runQuery(`
         INSERT INTO payment_transactions (
           billing_id, amount, payment_method, bank_name,
           transaction_id, reference_number, transaction_date,
@@ -985,7 +726,7 @@ const billingController = {
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       `, [
         id,
-        amount,
+        paymentAmount,
         payment_method,
         bank_name,
         transaction_id,
@@ -995,15 +736,54 @@ const billingController = {
         user.id
       ]);
 
+      // Record treasury transaction (income)
+      await treasuryHelper.recordTransaction({
+        transaction_type: 'income',
+        category: 'appointment_payment',
+        amount: paymentAmount,
+        payment_method: payment_method,
+        reference_number: reference_number || `PAY-${Date.now()}`,
+        description: `Payment for bill ${bill.bill_number} - ${bill.appointment_type || 'Manual Bill'}`,
+        billing_id: id,
+        patient_id: bill.patient_id,
+        appointment_id: bill.appointment_id,
+        bank_name: bank_name,
+        transaction_date: transaction_date || new Date().toISOString(),
+        status: 'completed',
+        created_by_id: user.id,
+        notes: notes || `Payment processed for ${bill.full_name}`
+      });
+
+      // Update cash drawer if payment is cash
+      await treasuryHelper.updateCashDrawer(
+        transaction_date || new Date().toISOString(),
+        paymentAmount,
+        'income',
+        payment_method
+      );
+
+      // If payment completes the bill, update appointment status
+      if (paymentStatus === 'paid' && bill.appointment_id) {
+        await runQuery(`
+          UPDATE appointments SET 
+            status = 'completed',
+            updated_at = datetime('now')
+          WHERE id = ?
+        `, [bill.appointment_id]);
+      }
+
       await commitTransaction();
       transactionStarted = false;
 
+      // Get updated bill with calculated balance
       const updatedBill = await getOne(`
         SELECT b.*, p.full_name, p.patient_id
         FROM billing b
         JOIN patients p ON b.patient_id = p.id
         WHERE b.id = ?
       `, [id]);
+
+      console.log('✅ Payment processed successfully for bill:', bill.bill_number);
 
       res.json({
         success: true,
@@ -1023,7 +803,7 @@ const billingController = {
     }
   },
 
-  // Process refund
+  // Process refund with treasury integration
   processRefund: async (req, res) => {
     let transactionStarted = false;
 
@@ -1058,7 +838,13 @@ const billingController = {
       transactionStarted = true;
 
       // Get current bill
-      const bill = await getOne('SELECT * FROM billing WHERE id = ?', [id]);
+      const bill = await getOne(`
+        SELECT b.*, p.id as patient_id, p.full_name
+        FROM billing b
+        JOIN patients p ON b.patient_id = p.id
+        WHERE b.id = ?
+      `, [id]);
+
       if (!bill) {
         await rollbackTransaction();
         return res.status(404).json({
@@ -1067,7 +853,9 @@ const billingController = {
         });
       }
 
-      if (refund_amount > bill.paid_amount) {
+      const refundAmount = parseFloat(refund_amount);
+
+      if (refundAmount > bill.paid_amount) {
         await rollbackTransaction();
         return res.status(400).json({
           success: false,
@@ -1076,13 +864,11 @@ const billingController = {
       }
 
       // Update bill for refund
-      const newPaidAmount = bill.paid_amount - refund_amount;
-      const newBalance = bill.final_amount - newPaidAmount;
+      const newPaidAmount = bill.paid_amount - refundAmount;
 
       await runQuery(`
         UPDATE billing SET
           paid_amount = ?,
-          balance_amount = ?,
           payment_status = ?,
           refund_amount = ?,
           refund_reason = ?,
@@ -1092,9 +878,8 @@ const billingController = {
         WHERE id = ?
       `, [
         newPaidAmount,
-        newBalance,
         'refunded',
-        refund_amount,
+        refundAmount,
         reason,
         user.id,
         id
@@ -1108,13 +893,38 @@ const billingController = {
         ) VALUES (?, ?, ?, ?, ?, ?, ?)
       `, [
         id,
-        refund_amount,
+        refundAmount,
         refund_method,
         reference_number,
         reason,
         notes,
         user.id
       ]);
+
+      // Record treasury transaction (expense - refund)
+      await treasuryHelper.recordTransaction({
+        transaction_type: 'expense',
+        category: 'refund',
+        amount: refundAmount,
+        payment_method: refund_method,
+        reference_number: reference_number || `REF-${Date.now()}`,
+        description: `Refund for bill ${bill.bill_number} - ${reason}`,
+        billing_id: id,
+        patient_id: bill.patient_id,
+        bank_name: refund_method === 'bank_transfer' ? bank_name : null,
+        transaction_date: new Date().toISOString(),
+        status: 'completed',
+        created_by_id: user.id,
+        notes: notes || `Refund processed for ${bill.full_name}`
+      });
+
+      // Update cash drawer if refund is cash
+      await treasuryHelper.updateCashDrawer(
+        new Date().toISOString(),
+        refundAmount,
+        'expense',
+        refund_method
+      );
 
       await commitTransaction();
       transactionStarted = false;
@@ -1125,6 +935,8 @@ const billingController = {
         JOIN patients p ON b.patient_id = p.id
         WHERE b.id = ?
       `, [id]);
+
+      console.log('✅ Refund processed successfully for bill:', bill.bill_number);
 
       res.json({
         success: true,
@@ -1140,6 +952,368 @@ const billingController = {
       res.status(500).json({
         success: false,
         error: 'Server error processing refund'
+      });
+    }
+  },
+
+  // Get treasury dashboard data
+  getTreasuryDashboard: async (req, res) => {
+    try {
+      const { start_date, end_date } = req.query;
+
+      let dateFilter = '';
+      const params = [];
+
+      if (start_date && end_date) {
+        dateFilter = ' WHERE DATE(transaction_date) BETWEEN ? AND ?';
+        params.push(start_date, end_date);
+      }
+
+      const [
+        balanceSummary,
+        dailyTransactions,
+        paymentMethodSummary,
+        categorySummary,
+        cashDrawerStatus
+      ] = await Promise.all([
+        // Balance summary
+        getOne(`
+          SELECT 
+            COALESCE(SUM(CASE WHEN transaction_type = 'income' THEN amount ELSE 0 END), 0) as total_income,
+            COALESCE(SUM(CASE WHEN transaction_type = 'expense' THEN amount ELSE 0 END), 0) as total_expenses,
+            COALESCE(SUM(CASE WHEN transaction_type = 'income' THEN amount ELSE -amount END), 0) as net_balance
+          FROM treasury 
+          ${dateFilter}
+        `, params),
+
+        // Daily transactions
+        getQuery(`
+          SELECT 
+            DATE(transaction_date) as date,
+            SUM(CASE WHEN transaction_type = 'income' THEN amount ELSE 0 END) as daily_income,
+            SUM(CASE WHEN transaction_type = 'expense' THEN amount ELSE 0 END) as daily_expenses
+          FROM treasury
+          ${dateFilter || 'WHERE DATE(transaction_date) >= DATE("now", "-30 days")'}
+          GROUP BY DATE(transaction_date)
+          ORDER BY date DESC
+          LIMIT 30
+        `, params.length ? params : []),
+
+        // Payment method summary
+        getQuery(`
+          SELECT 
+            payment_method,
+            COUNT(*) as transaction_count,
+            SUM(amount) as total_amount
+          FROM treasury
+          ${dateFilter}
+          GROUP BY payment_method
+          ORDER BY total_amount DESC
+        `, params),
+
+        // Category summary
+        getQuery(`
+          SELECT 
+            category,
+            transaction_type,
+            COUNT(*) as transaction_count,
+            SUM(amount) as total_amount
+          FROM treasury
+          ${dateFilter}
+          GROUP BY category, transaction_type
+          ORDER BY total_amount DESC
+        `, params),
+
+        // Cash drawer status
+        getOne(`
+          SELECT * FROM cash_drawer 
+          WHERE date = DATE('now') 
+          AND status = 'open'
+        `)
+      ]);
+
+      res.json({
+        success: true,
+        dashboard: {
+          balance_summary: balanceSummary,
+          daily_transactions: dailyTransactions,
+          payment_method_summary: paymentMethodSummary,
+          category_summary: categorySummary,
+          cash_drawer: cashDrawerStatus
+        }
+      });
+
+    } catch (error) {
+      console.error('Get treasury dashboard error:', error);
+      res.status(500).json({
+        success: false,
+        error: 'Server error fetching treasury dashboard'
+      });
+    }
+  },
+
+  // Record expense (non-refund)
+  recordExpense: async (req, res) => {
+    let transactionStarted = false;
+
+    try {
+      const {
+        category,
+        amount,
+        payment_method,
+        description,
+        bank_name,
+        reference_number,
+        transaction_date,
+        notes
+      } = req.body;
+
+      const user = req.user;
+
+      if (!category || !amount || !payment_method || !description) {
+        return res.status(400).json({
+          success: false,
+          error: 'Category, amount, payment method and description are required'
+        });
+      }
+
+      // Only accountant/admin can record expenses
+      if (user.role !== 'accountant' && user.role !== 'admin') {
+        return res.status(403).json({
+          success: false,
+          error: 'Only accountants or admins can record expenses'
+        });
+      }
+
+      await beginTransaction();
+      transactionStarted = true;
+
+      // Record treasury transaction (expense)
+      const result = await treasuryHelper.recordTransaction({
+        transaction_type: 'expense',
+        category: category,
+        amount: parseFloat(amount),
+        payment_method: payment_method,
+        reference_number: reference_number || `EXP-${Date.now()}`,
+        description: description,
+        bank_name: bank_name,
+        transaction_date: transaction_date || new Date().toISOString(),
+        status: 'completed',
+        created_by_id: user.id,
+        notes: notes
+      });
+
+      // Update cash drawer if expense is cash
+      await treasuryHelper.updateCashDrawer(
+        transaction_date || new Date().toISOString(),
+        parseFloat(amount),
+        'expense',
+        payment_method
+      );
+
+      await commitTransaction();
+      transactionStarted = false;
+
+      // Get the recorded transaction
+      const expense = await getOne(`
+        SELECT t.*, u.full_name as created_by_name
+        FROM treasury t
+        JOIN users u ON t.created_by_id = u.id
+        WHERE t.id = ?
+      `, [result.lastID]);
+
+      console.log('✅ Expense recorded successfully:', description);
+
+      res.status(201).json({
+        success: true,
+        message: 'Expense recorded successfully',
+        expense
+      });
+
+    } catch (error) {
+      if (transactionStarted) {
+        await rollbackTransaction();
+      }
+      console.error('Record expense error:', error);
+      res.status(500).json({
+        success: false,
+        error: 'Server error recording expense'
+      });
+    }
+  },
+
+  // Open cash drawer for the day
+  openCashDrawer: async (req, res) => {
+    try {
+      const { opening_balance, notes } = req.body;
+      const user = req.user;
+
+      const today = new Date().toISOString().split('T')[0];
+
+      // Check if drawer is already open for today
+      const existingDrawer = await getOne(
+        'SELECT * FROM cash_drawer WHERE date = ? AND status = "open"',
+        [today]
+      );
+
+      if (existingDrawer) {
+        return res.status(400).json({
+          success: false,
+          error: 'Cash drawer is already open for today'
+        });
+      }
+
+      const result = await runQuery(`
+        INSERT INTO cash_drawer (date, opening_balance, opened_by_id, notes)
+        VALUES (?, ?, ?, ?)
+      `, [today, opening_balance || 0, user.id, notes || '']);
+
+      const cashDrawer = await getOne('SELECT * FROM cash_drawer WHERE id = ?', [result.lastID]);
+
+      res.json({
+        success: true,
+        message: 'Cash drawer opened successfully',
+        cash_drawer: cashDrawer
+      });
+
+    } catch (error) {
+      console.error('Open cash drawer error:', error);
+      res.status(500).json({
+        success: false,
+        error: 'Server error opening cash drawer'
+      });
+    }
+  },
+
+  // Close cash drawer for the day
+  closeCashDrawer: async (req, res) => {
+    let transactionStarted = false;
+
+    try {
+      const { actual_cash, notes } = req.body;
+      const user = req.user;
+
+      if (!actual_cash) {
+        return res.status(400).json({
+          success: false,
+          error: 'Actual cash amount is required'
+        });
+      }
+
+      const today = new Date().toISOString().split('T')[0];
+
+      await beginTransaction();
+      transactionStarted = true;
+
+      // Get current cash drawer
+      const cashDrawer = await getOne(
+        'SELECT * FROM cash_drawer WHERE date = ? AND status = "open"',
+        [today]
+      );
+
+      if (!cashDrawer) {
+        await rollbackTransaction();
+        return res.status(404).json({
+          success: false,
+          error: 'No open cash drawer found for today'
+        });
+      }
+
+      // Calculate expected cash
+      const expectedCash = cashDrawer.opening_balance +
+        (cashDrawer.total_cash_sales || 0) -
+        (cashDrawer.total_cash_refunds || 0);
+
+      const discrepancy = actual_cash - expectedCash;
+
+      // Update cash drawer
+      await runQuery(`
+        UPDATE cash_drawer SET
+          closing_balance = ?,
+          actual_cash = ?,
+          discrepancy = ?,
+          status = 'closed',
+          closed_by_id = ?,
+          closed_at = datetime('now'),
+          notes = ?
+        WHERE id = ?
+      `, [actual_cash, actual_cash, discrepancy, user.id, notes, cashDrawer.id]);
+
+      await commitTransaction();
+      transactionStarted = false;
+
+      const updatedDrawer = await getOne('SELECT * FROM cash_drawer WHERE id = ?', [cashDrawer.id]);
+
+      res.json({
+        success: true,
+        message: 'Cash drawer closed successfully',
+        cash_drawer: updatedDrawer
+      });
+
+    } catch (error) {
+      if (transactionStarted) {
+        await rollbackTransaction();
+      }
+      console.error('Close cash drawer error:', error);
+      res.status(500).json({
+        success: false,
+        error: 'Server error closing cash drawer'
+      });
+    }
+  },
+
+  // Get appointments without bills for billing
+  getAppointmentsForBilling: async (req, res) => {
+    try {
+      const {
+        page = 1,
+        limit = 20,
+        date_from,
+        date_to
+      } = req.query;
+
+      const offset = (page - 1) * limit;
+
+      let query = `
+        SELECT a.*, p.full_name as patient_name, p.patient_id,
+               ms.full_name as medical_staff_name, ms.consultation_fee,
+               ms.specialization
+        FROM appointments a
+        JOIN patients p ON a.patient_id = p.id
+        JOIN medical_staff ms ON a.medical_staff_id = ms.id
+        WHERE a.status = 'completed'
+        AND NOT EXISTS (
+          SELECT 1 FROM billing b WHERE b.appointment_id = a.id
+        )
+      `;
+
+      const params = [];
+
+      if (date_from) {
+        query += ' AND DATE(a.appointment_date) >= ?';
+        params.push(date_from);
+      }
+
+      if (date_to) {
+        query += ' AND DATE(a.appointment_date) <= ?';
+        params.push(date_to);
+      }
+
+      query += ' ORDER BY a.appointment_date DESC LIMIT ? OFFSET ?';
+      params.push(parseInt(limit), offset);
+
+      const appointments = await getQuery(query, params);
+
+      res.json({
+        success: true,
+        appointments
+      });
+
+    } catch (error) {
+      console.error('Get appointments for billing error:', error);
+      res.status(500).json({
+        success: false,
+        error: 'Server error fetching appointments for billing'
       });
     }
   },

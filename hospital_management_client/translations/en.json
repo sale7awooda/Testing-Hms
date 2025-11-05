@@ -550,5 +550,18 @@
   "report_generated": "report generated",
   "error_generating_report": "Error generating report",
   "yes": "Yes",
-  "no": "No"
+  "no": "No",
+  "complete_payment_for_appointment": "Complete payment for appointment",
+  "appointment_summary": "Appointment Summary",
+  "service": "Service",
+  "staff": "Staff",
+  "select_payment_method": "Select Payment Method",
+  "choose_payment_method_description": "Choose how you want to process this payment",
+  "cash_payment_description": "Cash payment at the counter",
+  "mobile_banking_description": "Payment via mobile banking app",
+  "insurance_payment_description": "Payment through insurance provider",
+  "card_payment_description": "Payment via credit/debit card",
+  "enter_amount": "Enter amount",
+  "all_methods": "All Methods",
+  "edit_bill": "Edit Bill"
 }

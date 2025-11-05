@@ -497,3 +497,299 @@ class ReportHistory {
     );
   }
 }
+// Add to billing_model.dart
+
+class TreasuryTransaction {
+  final int id;
+  final String transactionType; // 'income', 'expense', 'refund', 'adjustment'
+  final String category;
+  final double amount;
+  final String paymentMethod;
+  final String referenceNumber;
+  final String description;
+  final int? billingId;
+  final int? patientId;
+  final int? appointmentId;
+  final String? bankName;
+  final DateTime transactionDate;
+  final String status;
+  final DateTime? reconciledAt;
+  final String? notes;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  
+  // Joined fields
+  final String? patientName;
+  final String? billNumber;
+  final String? createdByName;
+
+  TreasuryTransaction({
+    required this.id,
+    required this.transactionType,
+    required this.category,
+    required this.amount,
+    required this.paymentMethod,
+    required this.referenceNumber,
+    required this.description,
+    this.billingId,
+    this.patientId,
+    this.appointmentId,
+    this.bankName,
+    required this.transactionDate,
+    required this.status,
+    this.reconciledAt,
+    this.notes,
+    required this.createdAt,
+    required this.updatedAt,
+    this.patientName,
+    this.billNumber,
+    this.createdByName,
+  });
+
+  factory TreasuryTransaction.fromJson(Map<String, dynamic> json) {
+    return TreasuryTransaction(
+      id: json['id'],
+      transactionType: json['transaction_type'],
+      category: json['category'],
+      amount: (json['amount'] as num).toDouble(),
+      paymentMethod: json['payment_method'],
+      referenceNumber: json['reference_number'],
+      description: json['description'],
+      billingId: json['billing_id'],
+      patientId: json['patient_id'],
+      appointmentId: json['appointment_id'],
+      bankName: json['bank_name'],
+      transactionDate: DateTime.parse(json['transaction_date']),
+      status: json['status'],
+      reconciledAt: json['reconciled_at'] != null 
+          ? DateTime.parse(json['reconciled_at']) 
+          : null,
+      notes: json['notes'],
+      createdAt: DateTime.parse(json['created_at']),
+      updatedAt: DateTime.parse(json['updated_at']),
+      patientName: json['patient_name'],
+      billNumber: json['bill_number'],
+      createdByName: json['created_by_name'],
+    );
+  }
+
+  bool get isIncome => transactionType == 'income';
+  bool get isExpense => transactionType == 'expense';
+  bool get isRefund => transactionType == 'refund';
+
+  Color get typeColor {
+    switch (transactionType) {
+      case 'income':
+        return Colors.green;
+      case 'expense':
+        return Colors.red;
+      case 'refund':
+        return Colors.orange;
+      default:
+        return Colors.grey;
+    }
+  }
+
+  IconData get typeIcon {
+    switch (transactionType) {
+      case 'income':
+        return Icons.arrow_downward;
+      case 'expense':
+        return Icons.arrow_upward;
+      case 'refund':
+        return Icons.refresh;
+      default:
+        return Icons.attach_money;
+    }
+  }
+}
+
+class CashDrawer {
+  final int id;
+  final DateTime date;
+  final double openingBalance;
+  final double? closingBalance;
+  final double totalCashSales;
+  final double totalCashRefunds;
+  final double expectedCash;
+  final double actualCash;
+  final double discrepancy;
+  final String status;
+  final int openedById;
+  final int? closedById;
+  final DateTime openedAt;
+  final DateTime? closedAt;
+  final String? notes;
+  
+  // Joined fields
+  final String? openedByName;
+  final String? closedByName;
+
+  CashDrawer({
+    required this.id,
+    required this.date,
+    required this.openingBalance,
+    this.closingBalance,
+    required this.totalCashSales,
+    required this.totalCashRefunds,
+    required this.expectedCash,
+    required this.actualCash,
+    required this.discrepancy,
+    required this.status,
+    required this.openedById,
+    this.closedById,
+    required this.openedAt,
+    this.closedAt,
+    this.notes,
+    this.openedByName,
+    this.closedByName,
+  });
+
+  factory CashDrawer.fromJson(Map<String, dynamic> json) {
+    return CashDrawer(
+      id: json['id'],
+      date: DateTime.parse(json['date']),
+      openingBalance: (json['opening_balance'] as num).toDouble(),
+      closingBalance: json['closing_balance'] != null 
+          ? (json['closing_balance'] as num).toDouble() 
+          : null,
+      totalCashSales: (json['total_cash_sales'] as num).toDouble(),
+      totalCashRefunds: (json['total_cash_refunds'] as num).toDouble(),
+      expectedCash: (json['expected_cash'] as num).toDouble(),
+      actualCash: (json['actual_cash'] as num).toDouble(),
+      discrepancy: (json['discrepancy'] as num).toDouble(),
+      status: json['status'],
+      openedById: json['opened_by_id'],
+      closedById: json['closed_by_id'],
+      openedAt: DateTime.parse(json['opened_at']),
+      closedAt: json['closed_at'] != null 
+          ? DateTime.parse(json['closed_at']) 
+          : null,
+      notes: json['notes'],
+      openedByName: json['opened_by_name'],
+      closedByName: json['closed_by_name'],
+    );
+  }
+
+  bool get isOpen => status == 'open';
+  bool get isClosed => status == 'closed';
+  bool get isReconciled => status == 'reconciled';
+}
+
+class TreasuryDashboard {
+  final BalanceSummary balanceSummary;
+  final List<DailyTransaction> dailyTransactions;
+  final List<PaymentMethodSummary> paymentMethodSummary;
+  final List<CategorySummary> categorySummary;
+  final CashDrawer? cashDrawer;
+
+  TreasuryDashboard({
+    required this.balanceSummary,
+    required this.dailyTransactions,
+    required this.paymentMethodSummary,
+    required this.categorySummary,
+    this.cashDrawer,
+  });
+
+  factory TreasuryDashboard.fromJson(Map<String, dynamic> json) {
+    final dashboard = json['dashboard'];
+    return TreasuryDashboard(
+      balanceSummary: BalanceSummary.fromJson(dashboard['balance_summary']),
+      dailyTransactions: (dashboard['daily_transactions'] as List)
+          .map((tx) => DailyTransaction.fromJson(tx))
+          .toList(),
+      paymentMethodSummary: (dashboard['payment_method_summary'] as List)
+          .map((pms) => PaymentMethodSummary.fromJson(pms))
+          .toList(),
+      categorySummary: (dashboard['category_summary'] as List)
+          .map((cs) => CategorySummary.fromJson(cs))
+          .toList(),
+      cashDrawer: dashboard['cash_drawer'] != null 
+          ? CashDrawer.fromJson(dashboard['cash_drawer'])
+          : null,
+    );
+  }
+}
+
+class BalanceSummary {
+  final double totalIncome;
+  final double totalExpenses;
+  final double netBalance;
+
+  BalanceSummary({
+    required this.totalIncome,
+    required this.totalExpenses,
+    required this.netBalance,
+  });
+
+  factory BalanceSummary.fromJson(Map<String, dynamic> json) {
+    return BalanceSummary(
+      totalIncome: (json['total_income'] as num).toDouble(),
+      totalExpenses: (json['total_expenses'] as num).toDouble(),
+      netBalance: (json['net_balance'] as num).toDouble(),
+    );
+  }
+}
+
+class DailyTransaction {
+  final DateTime date;
+  final double dailyIncome;
+  final double dailyExpenses;
+
+  DailyTransaction({
+    required this.date,
+    required this.dailyIncome,
+    required this.dailyExpenses,
+  });
+
+  factory DailyTransaction.fromJson(Map<String, dynamic> json) {
+    return DailyTransaction(
+      date: DateTime.parse(json['date']),
+      dailyIncome: (json['daily_income'] as num).toDouble(),
+      dailyExpenses: (json['daily_expenses'] as num).toDouble(),
+    );
+  }
+}
+
+class PaymentMethodSummary {
+  final String paymentMethod;
+  final int transactionCount;
+  final double totalAmount;
+
+  PaymentMethodSummary({
+    required this.paymentMethod,
+    required this.transactionCount,
+    required this.totalAmount,
+  });
+
+  factory PaymentMethodSummary.fromJson(Map<String, dynamic> json) {
+    return PaymentMethodSummary(
+      paymentMethod: json['payment_method'],
+      transactionCount: json['transaction_count'],
+      totalAmount: (json['total_amount'] as num).toDouble(),
+    );
+  }
+}
+
+class CategorySummary {
+  final String category;
+  final String transactionType;
+  final int transactionCount;
+  final double totalAmount;
+
+  CategorySummary({
+    required this.category,
+    required this.transactionType,
+    required this.transactionCount,
+    required this.totalAmount,
+  });
+
+  factory CategorySummary.fromJson(Map<String, dynamic> json) {
+    return CategorySummary(
+      category: json['category'],
+      transactionType: json['transaction_type'],
+      transactionCount: json['transaction_count'],
+      totalAmount: (json['total_amount'] as num).toDouble(),
+    );
+  }
+}

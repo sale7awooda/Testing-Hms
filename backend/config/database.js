@@ -303,31 +303,94 @@ const initDatabase = async () => {
         FOREIGN KEY (billing_id) REFERENCES billing(id) ON DELETE CASCADE
       )
     `);
-    // Treasury transactions table
+    // Add these tables to your initDatabase function in database.js
+
+    // Enhanced Treasury table
     await runQuery(`
-  CREATE TABLE IF NOT EXISTS treasury_transactions (
+  CREATE TABLE IF NOT EXISTS treasury (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    billing_id INTEGER,
-    patient_id INTEGER NOT NULL,
+    transaction_type TEXT CHECK(transaction_type IN ('income', 'expense', 'refund', 'adjustment')) NOT NULL,
+    category TEXT NOT NULL,
     amount REAL NOT NULL,
-    type TEXT CHECK(type IN ('income', 'expense')) NOT NULL,
     payment_method TEXT CHECK(payment_method IN ('cash', 'card', 'mobile_banking', 'insurance', 'online', 'bank_transfer')) NOT NULL,
+    reference_number TEXT UNIQUE,
+    description TEXT NOT NULL,
+    billing_id INTEGER,
+    patient_id INTEGER,
+    appointment_id INTEGER,
     bank_name TEXT,
-    transaction_id TEXT,
-    reference_number TEXT,
-    transaction_date DATETIME,
+    transaction_date DATETIME DEFAULT CURRENT_TIMESTAMP,
+    status TEXT CHECK(status IN ('pending', 'completed', 'cancelled', 'reconciled')) DEFAULT 'completed',
+    reconciled_at DATETIME,
+    reconciled_by_id INTEGER,
+    created_by_id INTEGER NOT NULL,
     notes TEXT,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (billing_id) REFERENCES billing(id) ON DELETE SET NULL,
-    FOREIGN KEY (patient_id) REFERENCES patients(id)
+    FOREIGN KEY (patient_id) REFERENCES patients(id),
+    FOREIGN KEY (appointment_id) REFERENCES appointments(id),
+    FOREIGN KEY (created_by_id) REFERENCES users(id),
+    FOREIGN KEY (reconciled_by_id) REFERENCES users(id)
   )
 `);
-    console.log('✅ Treasury transactions table created');
 
-    // Create index for better performance
-    await runQuery(`CREATE INDEX IF NOT EXISTS idx_treasury_type ON treasury_transactions(type)`);
-    await runQuery(`CREATE INDEX IF NOT EXISTS idx_treasury_payment_method ON treasury_transactions(payment_method)`);
-    await runQuery(`CREATE INDEX IF NOT EXISTS idx_treasury_date ON treasury_transactions(transaction_date)`);
+    // Treasury categories table
+    await runQuery(`
+  CREATE TABLE IF NOT EXISTS treasury_categories (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    type TEXT CHECK(type IN ('income', 'expense')) NOT NULL,
+    description TEXT,
+    is_active BOOLEAN DEFAULT 1,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  )
+`);
+
+    // Treasury reconciliation table
+    await runQuery(`
+  CREATE TABLE IF NOT EXISTS treasury_reconciliation (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    reconciliation_date DATE NOT NULL,
+    opening_balance REAL NOT NULL,
+    closing_balance REAL NOT NULL,
+    total_income REAL NOT NULL,
+    total_expenses REAL NOT NULL,
+    expected_cash REAL NOT NULL,
+    actual_cash REAL NOT NULL,
+    discrepancy REAL NOT NULL,
+    status TEXT CHECK(status IN ('pending', 'completed', 'adjusted')) DEFAULT 'pending',
+    notes TEXT,
+    reconciled_by_id INTEGER NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (reconciled_by_id) REFERENCES users(id)
+  )
+`);
+
+    // Cash drawer table for daily operations
+    await runQuery(`
+  CREATE TABLE IF NOT EXISTS cash_drawer (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    date DATE NOT NULL,
+    opening_balance REAL NOT NULL DEFAULT 0,
+    closing_balance REAL DEFAULT 0,
+    total_cash_sales REAL DEFAULT 0,
+    total_cash_refunds REAL DEFAULT 0,
+    expected_cash REAL GENERATED ALWAYS AS (opening_balance + total_cash_sales - total_cash_refunds) VIRTUAL,
+    actual_cash REAL DEFAULT 0,
+    discrepancy REAL GENERATED ALWAYS AS (actual_cash - expected_cash) VIRTUAL,
+    status TEXT CHECK(status IN ('open', 'closed', 'reconciled')) DEFAULT 'open',
+    opened_by_id INTEGER NOT NULL,
+    closed_by_id INTEGER,
+    opened_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    closed_at DATETIME,
+    notes TEXT,
+    FOREIGN KEY (opened_by_id) REFERENCES users(id),
+    FOREIGN KEY (closed_by_id) REFERENCES users(id)
+  )
+`);
+
+    console.log('✅ Treasury tables created');
     // Payment transactions table
     await runQuery(`
       CREATE TABLE IF NOT EXISTS payment_transactions (
