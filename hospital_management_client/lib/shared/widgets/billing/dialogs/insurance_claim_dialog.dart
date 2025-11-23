@@ -654,7 +654,7 @@ class _UpdateClaimDialogState extends ConsumerState<UpdateClaimDialog> {
               ),
               const SizedBox(height: 8),
               DropdownButtonFormField<String>(
-                value: _selectedStatus,
+                initialValue: _selectedStatus,
                 decoration: InputDecoration(
                   border: OutlineInputBorder(borderRadius: AppBorderRadius.borderRadiusMD),
                   contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),

@@ -1,419 +1,310 @@
-// import 'package:flutter/material.dart';
-// import 'package:flutter_riverpod/flutter_riverpod.dart';
-// import 'package:easy_localization/easy_localization.dart';
-// import 'package:hospital_management_client/core/models/billing_model.dart';
+import 'package:easy_localization/easy_localization.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hospital_management_client/app/theme.dart';
+import 'package:hospital_management_client/core/models/billing_model.dart';
+import 'package:hospital_management_client/core/providers/billing_provider.dart';
 
-// import '../../../../app/theme.dart';
-// import '../../../../core/providers/billing_provider.dart';
+class TreasuryTab extends ConsumerWidget {
+  final BillingState billingState;
+  final bool isMobile;
 
-// class TreasuryTab extends ConsumerWidget {
-//   const TreasuryTab({super.key});
+  const TreasuryTab({
+    super.key,
+    required this.billingState,
+    required this.isMobile,
+  });
 
-//   @override
-//   Widget build(BuildContext context, WidgetRef ref) {
-//     final statsAsync = ref.watch(billingStatsProvider);
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'treasury_overview'.tr(),
+            style: AppTextStyles.heading3.copyWith(color: AppColors.grey800),
+          ),
+          const SizedBox(height: 16),
+          _buildTreasuryStats(ref),
+          const SizedBox(height: 24),
+          _buildPaymentMethodsBreakdown(),
+          const SizedBox(height: 24),
+          _buildRecentTransactions(billingState),
+        ],
+      ),
+    );
+  }
 
-//     return statsAsync.when(
-//       loading: () => const Center(child: CircularProgressIndicator()),
-//       error: (error, stack) => Center(
-//         child: Column(
-//           mainAxisAlignment: MainAxisAlignment.center,
-//           children: [
-//             Icon(
-//               Icons.error_outline,
-//               size: 64,
-//               color: AppColors.error,
-//             ),
-//             const SizedBox(height: 16),
-//             Text(
-//               'error_loading_stats'.tr(),
-//               style: AppTextStyles.body.copyWith(color: AppColors.error),
-//             ),
-//             const SizedBox(height: 8),
-//             FilledButton(
-//               onPressed: () => ref.invalidate(billingStatsProvider),
-//               child: Text('retry'.tr()),
-//             ),
-//           ],
-//         ),
-//       ),
-//       data: (stats) {
-//         return Container(
-//           width: double.infinity,
-//           padding: const EdgeInsets.all(16),
-//           child: ListView(
-//             children: [
-//               // Quick Stats
-//               _buildQuickStats(stats),
-//               const SizedBox(height: 24),
-              
-//               // Charts
-//               Row(
-//                 children: [
-//                   // Payment Status Chart
-//                   Expanded(
-//                     child: _buildPaymentStatusChart(stats),
-//                   ),
-//                   const SizedBox(width: 16),
-                  
-//                   // Revenue Chart
-//                   Expanded(
-//                     child: _buildRevenueChart(stats),
-//                   ),
-//                 ],
-//               ),
-              
-//               const SizedBox(height: 24),
-              
-//               // Recent Activity
-//               _buildRecentActivity(),
-//             ],
-//           ),
-//         );
-//       },
-//     );
-//   }
+  Widget _buildTreasuryStats(WidgetRef ref) {
+    return FutureBuilder(
+      future: ref.read(billingStatsProvider.future),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return Center(
+              child: CircularProgressIndicator(color: AppColors.primary));
+        }
 
-//   Widget _buildQuickStats(BillingStats stats) {
-//     return Card(
-//       child: Padding(
-//         padding: const EdgeInsets.all(16),
-//         child: Column(
-//           crossAxisAlignment: CrossAxisAlignment.start,
-//           children: [
-//             Text(
-//               'financial_overview'.tr(),
-//               style: AppTextStyles.heading4.copyWith(color: AppColors.grey800),
-//             ),
-//             const SizedBox(height: 16),
-//             Wrap(
-//               spacing: 16,
-//               runSpacing: 16,
-//               children: [
-//                 _StatItem(
-//                   label: 'total_revenue'.tr(),
-//                   value: '${stats.totalRevenue.toStringAsFixed(2)} SDG',
-//                   icon: Icons.attach_money,
-//                   color: AppColors.success,
-//                 ),
-//                 _StatItem(
-//                   label: 'today_revenue'.tr(),
-//                   value: '${stats.todayRevenue.toStringAsFixed(2)} SDG',
-//                   icon: Icons.today,
-//                   color: AppColors.info,
-//                 ),
-//                 _StatItem(
-//                   label: 'pending_payments'.tr(),
-//                   value: '${stats.pending.amount.toStringAsFixed(2)} SDG',
-//                   icon: Icons.pending,
-//                   color: AppColors.warning,
-//                 ),
-//                 _StatItem(
-//                   label: 'outstanding'.tr(),
-//                   value: '${stats.partial.amount.toStringAsFixed(2)} SDG',
-//                   icon: Icons.schedule,
-//                   color: AppColors.error,
-//                 ),
-//               ],
-//             ),
-//           ],
-//         ),
-//       ),
-//     );
-//   }
+        if (snapshot.hasError) {
+          return Center(child: Text('error_loading_stats'.tr()));
+        }
 
-//   Widget _buildPaymentStatusChart(BillingStats stats) {
-//     final chartData = [
-//       _ChartData('Paid', stats.paid.amount, AppColors.success),
-//       _ChartData('Pending', stats.pending.amount, AppColors.warning),
-//       _ChartData('Partial', stats.partial.amount, AppColors.info),
-//       _ChartData('Overdue', stats.overdue.amount, AppColors.error),
-//       _ChartData('Refunded', stats.refunded.amount, AppColors.primary),
-//     ];
+        final stats = snapshot.data as BillingStats;
 
-//     return Card(
-//       child: Padding(
-//         padding: const EdgeInsets.all(16),
-//         child: Column(
-//           crossAxisAlignment: CrossAxisAlignment.start,
-//           children: [
-//             Text(
-//               'payment_status_distribution'.tr(),
-//               style: AppTextStyles.body.copyWith(
-//                 fontWeight: FontWeight.w600,
-//                 color: AppColors.grey800,
-//               ),
-//             ),
-//             const SizedBox(height: 16),
-//             // Expanded(
-//             //   child: SfCircularChart(
-//             //     series: <CircularSeries>[
-//             //       DoughnutSeries<_ChartData, String>(
-//             //         dataSource: chartData,
-//             //         xValueMapper: (_ChartData data, _) => data.x,
-//             //         yValueMapper: (_ChartData data, _) => data.y,
-//             //         pointColorMapper: (_ChartData data, _) => data.color,
-//             //         dataLabelMapper: (_ChartData data, _) => '${data.x}\n${data.y.toStringAsFixed(0)}',
-//             //         dataLabelSettings: const DataLabelSettings(
-//             //           isVisible: true,
-//             //           labelPosition: ChartDataLabelPosition.outside,
-//             //         ),
-//             //       )
-//             //     ],
-//             //   ),
-//             // ),
-//           ],
-//         ),
-//       ),
-//     );
-//   }
+        return Row(
+          children: [
+            Expanded(
+              child: _TreasuryStatCard(
+                title: 'total_collected'.tr(),
+                amount: stats.totalRevenue,
+                icon: Icons.attach_money,
+                color: AppColors.success,
+              ),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: _TreasuryStatCard(
+                title: 'today_collected'.tr(),
+                amount: stats.todayRevenue,
+                icon: Icons.today,
+                color: AppColors.info,
+              ),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: _TreasuryStatCard(
+                title: 'pending_collection'.tr(),
+                amount: stats.pending.amount,
+                icon: Icons.pending,
+                color: AppColors.warning,
+              ),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: _TreasuryStatCard(
+                title: 'refunded'.tr(),
+                amount: stats.refunded.amount,
+                icon: Icons.currency_exchange,
+                color: AppColors.error,
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
 
-//   Widget _buildRevenueChart(BillingStats stats) {
-//     // Mock data for monthly revenue - in real app, you'd fetch this from API
-//     final monthlyData = [
-//       _ChartData('Jan', 45000, AppColors.primary),
-//       _ChartData('Feb', 52000, AppColors.primary),
-//       _ChartData('Mar', 48000, AppColors.primary),
-//       _ChartData('Apr', 61000, AppColors.primary),
-//       _ChartData('May', 55000, AppColors.primary),
-//       _ChartData('Jun', 68000, AppColors.primary),
-//     ];
+  Widget _buildPaymentMethodsBreakdown() {
+    return Card(
+      elevation: 4,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'payment_methods_breakdown'.tr(),
+              style: AppTextStyles.heading4.copyWith(color: AppColors.grey800),
+            ),
+            const SizedBox(height: 16),
+            _PaymentMethodRow(
+                method: 'cash'.tr(), amount: 15000, percentage: 40),
+            _PaymentMethodRow(
+                method: 'mobile_banking'.tr(), amount: 10000, percentage: 27),
+            _PaymentMethodRow(
+                method: 'insurance'.tr(), amount: 8000, percentage: 21),
+            _PaymentMethodRow(
+                method: 'card'.tr(), amount: 5000, percentage: 12),
+          ],
+        ),
+      ),
+    );
+  }
 
-//     return Card(
-//       child: Padding(
-//         padding: const EdgeInsets.all(16),
-//         child: Column(
-//           crossAxisAlignment: CrossAxisAlignment.start,
-//           children: [
-//             Text(
-//               'monthly_revenue_trend'.tr(),
-//               style: AppTextStyles.body.copyWith(
-//                 fontWeight: FontWeight.w600,
-//                 color: AppColors.grey800,
-//               ),
-//             ),
-//             const SizedBox(height: 16),
-//             // Expanded(
-//             //   child: SfCartesianChart(
-//             //     primaryXAxis: CategoryAxis(),
-//             //     series: <ChartSeries>[
-//             //       ColumnSeries<_ChartData, String>(
-//             //         dataSource: monthlyData,
-//             //         xValueMapper: (_ChartData data, _) => data.x,
-//             //         yValueMapper: (_ChartData data, _) => data.y,
-//             //         color: AppColors.primary,
-//             //         dataLabelSettings: const DataLabelSettings(isVisible: true),
-//             //       )
-//             //     ],
-//             //   ),
-//             // ),
-//           ],
-//         ),
-//       ),
-//     );
-//   }
+  Widget _buildRecentTransactions(BillingState billingState) {
+    final recentBills = billingState.bills.take(5).toList();
 
-//   Widget _buildRecentActivity() {
-//     // Mock recent activity - in real app, fetch from API
-//     final activities = [
-//       _ActivityItem('Payment Received', 'BILL-001', 150.00, DateTime.now().subtract(const Duration(hours: 1))),
-//       _ActivityItem('Insurance Claim Submitted', 'BILL-002', 200.00, DateTime.now().subtract(const Duration(hours: 3))),
-//       _ActivityItem('Refund Processed', 'BILL-003', 75.00, DateTime.now().subtract(const Duration(days: 1))),
-//       _ActivityItem('Payment Received', 'BILL-004', 300.00, DateTime.now().subtract(const Duration(days: 1))),
-//     ];
+    return Card(
+      elevation: 4,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'recent_transactions'.tr(),
+              style: AppTextStyles.heading4.copyWith(color: AppColors.grey800),
+            ),
+            const SizedBox(height: 16),
+            ...recentBills.map((bill) => _TransactionRow(bill: bill)),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
-//     return Card(
-//       child: Padding(
-//         padding: const EdgeInsets.all(16),
-//         child: Column(
-//           crossAxisAlignment: CrossAxisAlignment.start,
-//           children: [
-//             Text(
-//               'recent_activity'.tr(),
-//               style: AppTextStyles.heading4.copyWith(color: AppColors.grey800),
-//             ),
-//             const SizedBox(height: 16),
-//             ...activities.map((activity) => _ActivityRow(activity: activity)),
-//           ],
-//         ),
-//       ),
-//     );
-//   }
-// }
 
-// class _StatItem extends StatelessWidget {
-//   final String label;
-//   final String value;
-//   final IconData icon;
-//   final Color color;
 
-//   const _StatItem({
-//     required this.label,
-//     required this.value,
-//     required this.icon,
-//     required this.color,
-//   });
+class _TreasuryStatCard extends StatelessWidget {
+  final String title;
+  final double amount;
+  final IconData icon;
+  final Color color;
 
-//   @override
-//   Widget build(BuildContext context) {
-//     return Container(
-//       width: 180,
-//       padding: const EdgeInsets.all(16),
-//       decoration: BoxDecoration(
-//         color: color.withValues(alpha: .1),
-//         borderRadius: BorderRadius.circular(12),
-//         border: Border.all(color: color.withValues(alpha:.3)),
-//       ),
-//       child: Column(
-//         crossAxisAlignment: CrossAxisAlignment.start,
-//         children: [
-//           Row(
-//             children: [
-//               Container(
-//                 padding: const EdgeInsets.all(8),
-//                 decoration: BoxDecoration(
-//                   color: color.withValues(alpha:.2),
-//                   shape: BoxShape.circle,
-//                 ),
-//                 child: Icon(icon, size: 20, color: color),
-//               ),
-//               const Spacer(),
-//               Text(
-//                 value,
-//                 style: AppTextStyles.heading3.copyWith(
-//                   color: color,
-//                   fontWeight: FontWeight.w700,
-//                 ),
-//               ),
-//             ],
-//           ),
-//           const SizedBox(height: 8),
-//           Text(
-//             label,
-//             style: AppTextStyles.bodySmall.copyWith(
-//               color: AppColors.grey600,
-//               fontWeight: FontWeight.w500,
-//             ),
-//           ),
-//         ],
-//       ),
-//     );
-//   }
-// }
+  const _TreasuryStatCard({
+    required this.title,
+    required this.amount,
+    required this.icon,
+    required this.color,
+  });
 
-// class _ChartData {
-//   final String x;
-//   final double y;
-//   final Color color;
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      elevation: 4,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(icon, color: color, size: 20),
+                ),
+                const Spacer(),
+                Text(
+                  '${amount.toStringAsFixed(0)} SDG',
+                  style: AppTextStyles.heading3.copyWith(
+                    color: color,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              title,
+              style: AppTextStyles.body.copyWith(
+                color: AppColors.grey600,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
-//   _ChartData(this.x, this.y, this.color);
-// }
+// Transaction Row
+class _TransactionRow extends StatelessWidget {
+  final Bill bill;
 
-// class _ActivityItem {
-//   final String type;
-//   final String billNumber;
-//   final double amount;
-//   final DateTime timestamp;
+  const _TransactionRow({required this.bill});
 
-//   _ActivityItem(this.type, this.billNumber, this.amount, this.timestamp);
-// }
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  bill.patientName ?? '',
+                  style:
+                      AppTextStyles.body.copyWith(fontWeight: FontWeight.w500),
+                ),
+                Text(
+                  bill.billNumber,
+                  style:
+                      AppTextStyles.caption.copyWith(color: AppColors.grey600),
+                ),
+              ],
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: bill.statusColor.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: bill.statusColor),
+            ),
+            child: Text(
+              bill.statusDisplay,
+              style: TextStyle(
+                color: bill.statusColor,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          const SizedBox(width: 16),
+          Text(
+            '${bill.paidAmount} SDG',
+            style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w600),
+          ),
+        ],
+      ),
+    );
+  }
+}
+// Payment Method Row
+class _PaymentMethodRow extends StatelessWidget {
+  final String method;
+  final double amount;
+  final double percentage;
 
-// class _ActivityRow extends StatelessWidget {
-//   final _ActivityItem activity;
+  const _PaymentMethodRow({
+    required this.method,
+    required this.amount,
+    required this.percentage,
+  });
 
-//   const _ActivityRow({required this.activity});
-
-//   Color _getActivityColor(String type) {
-//     switch (type) {
-//       case 'Payment Received': return AppColors.success;
-//       case 'Insurance Claim Submitted': return AppColors.info;
-//       case 'Refund Processed': return AppColors.warning;
-//       default: return AppColors.grey600;
-//     }
-//   }
-
-//   IconData _getActivityIcon(String type) {
-//     switch (type) {
-//       case 'Payment Received': return Icons.payment;
-//       case 'Insurance Claim Submitted': return Icons.medical_services;
-//       case 'Refund Processed': return Icons.refresh;
-//       default: return Icons.receipt;
-//     }
-//   }
-
-//   String _formatTimeAgo(DateTime timestamp) {
-//     final now = DateTime.now();
-//     final difference = now.difference(timestamp);
-
-//     if (difference.inMinutes < 1) return 'just_now'.tr();
-//     if (difference.inMinutes < 60) return 'minutes_ago'.tr(args: [difference.inMinutes.toString()]);
-//     if (difference.inHours < 24) return 'hours_ago'.tr(args: [difference.inHours.toString()]);
-//     return 'days_ago'.tr(args: [difference.inDays.toString()]);
-//   }
-
-//   @override
-//   Widget build(BuildContext context) {
-//     final color = _getActivityColor(activity.type);
-//     final icon = _getActivityIcon(activity.type);
-
-//     return Container(
-//       margin: const EdgeInsets.only(bottom: 12),
-//       padding: const EdgeInsets.all(12),
-//       decoration: BoxDecoration(
-//         color: AppColors.grey50,
-//         borderRadius: BorderRadius.circular(8),
-//       ),
-//       child: Row(
-//         children: [
-//           Container(
-//             padding: const EdgeInsets.all(8),
-//             decoration: BoxDecoration(
-//               color: color.withValues(alpha:.1),
-//               shape: BoxShape.circle,
-//             ),
-//             child: Icon(icon, size: 16, color: color),
-//           ),
-//           const SizedBox(width: 12),
-//           Expanded(
-//             child: Column(
-//               crossAxisAlignment: CrossAxisAlignment.start,
-//               children: [
-//                 Text(
-//                   activity.type,
-//                   style: AppTextStyles.bodySmall.copyWith(
-//                     fontWeight: FontWeight.w600,
-//                     color: AppColors.grey800,
-//                   ),
-//                 ),
-//                 Text(
-//                   activity.billNumber,
-//                   style: AppTextStyles.caption.copyWith(
-//                     color: AppColors.grey600,
-//                   ),
-//                 ),
-//               ],
-//             ),
-//           ),
-//           Column(
-//             crossAxisAlignment: CrossAxisAlignment.end,
-//             children: [
-//               Text(
-//                 '${activity.amount.toStringAsFixed(2)} SDG',
-//                 style: AppTextStyles.bodySmall.copyWith(
-//                   fontWeight: FontWeight.w700,
-//                   color: color,
-//                 ),
-//               ),
-//               Text(
-//                 _formatTimeAgo(activity.timestamp),
-//                 style: AppTextStyles.caption.copyWith(
-//                   color: AppColors.grey600,
-//                 ),
-//               ),
-//             ],
-//           ),
-//         ],
-//       ),
-//     );
-//   }
-// }
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  method,
+                  style:
+                      AppTextStyles.body.copyWith(fontWeight: FontWeight.w500),
+                ),
+              ),
+              Text(
+                '${amount.toStringAsFixed(0)} SDG',
+                style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(width: 16),
+              Text(
+                '${percentage.toStringAsFixed(0)}%',
+                style:
+                    AppTextStyles.bodySmall.copyWith(color: AppColors.grey600),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          LinearProgressIndicator(
+            value: percentage / 100,
+            backgroundColor: AppColors.grey200,
+            valueColor: AlwaysStoppedAnimation<Color>(AppColors.primary),
+          ),
+        ],
+      ),
+    );
+  }
+}

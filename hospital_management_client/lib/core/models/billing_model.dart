@@ -1,6 +1,33 @@
 import 'package:flutter/material.dart';
 import 'package:hospital_management_client/core/models/patients_model.dart';
 
+// Add missing Pagination class if not exists
+// class Pagination {
+//   final int page;
+//   final int limit;
+//   final int total;
+//   final int pages;
+
+//   Pagination({
+//     required this.page,
+//     required this.limit,
+//     required this.total,
+//     required this.pages,
+//   });
+
+//   factory Pagination.fromJson(Map<String, dynamic> json) {
+//     return Pagination(
+//       page: json['page'],
+//       limit: json['limit'],
+//       total: json['total'],
+//       pages: json['pages'],
+//     );
+//   }
+
+//   bool get hasNext => page < pages;
+//   bool get hasPrev => page > 1;
+// }
+
 class Bill {
   final int id;
   final int patientId;
@@ -15,7 +42,7 @@ class Bill {
   final double balanceAmount;
   final String paymentStatus;
   final DateTime? paymentDate;
-  final String paymentMethod;
+  final String? paymentMethod;
   final String? paymentReference;
   final String? bankName;
   final String? transactionId;
@@ -26,10 +53,12 @@ class Bill {
   final double refundAmount;
   final String? refundReason;
   final DateTime? refundDate;
+  final int? refundedById;
   final String? notes;
+  final int createdById;
   final DateTime createdAt;
   final DateTime updatedAt;
-  
+
   // Joined fields
   final String? patientName;
   final String? patientRecordId;
@@ -39,6 +68,7 @@ class Bill {
   final List<BillItem>? items;
   final List<PaymentTransaction>? transactions;
 
+  // In billing.dart - Update the Bill constructor
   Bill({
     required this.id,
     required this.patientId,
@@ -53,7 +83,7 @@ class Bill {
     required this.balanceAmount,
     required this.paymentStatus,
     this.paymentDate,
-    required this.paymentMethod,
+    this.paymentMethod,
     this.paymentReference,
     this.bankName,
     this.transactionId,
@@ -64,7 +94,9 @@ class Bill {
     required this.refundAmount,
     this.refundReason,
     this.refundDate,
+    this.refundedById,
     this.notes,
+    required this.createdById,
     required this.createdAt,
     required this.updatedAt,
     this.patientName,
@@ -90,25 +122,27 @@ class Bill {
       paidAmount: (json['paid_amount'] as num).toDouble(),
       balanceAmount: (json['balance_amount'] as num).toDouble(),
       paymentStatus: json['payment_status'],
-      paymentDate: json['payment_date'] != null 
-          ? DateTime.parse(json['payment_date']) 
+      paymentDate: json['payment_date'] != null
+          ? DateTime.parse(json['payment_date'])
           : null,
-      paymentMethod: json['payment_method'] ?? 'cash',
+      paymentMethod: json['payment_method'],
       paymentReference: json['payment_reference'],
       bankName: json['bank_name'],
       transactionId: json['transaction_id'],
-      transactionDate: json['transaction_date'] != null 
-          ? DateTime.parse(json['transaction_date']) 
+      transactionDate: json['transaction_date'] != null
+          ? DateTime.parse(json['transaction_date'])
           : null,
       insuranceClaimNumber: json['insurance_claim_number'],
       insuranceClaimStatus: json['insurance_claim_status'] ?? 'pending',
       insurancePaidAmount: (json['insurance_paid_amount'] as num).toDouble(),
       refundAmount: (json['refund_amount'] as num).toDouble(),
       refundReason: json['refund_reason'],
-      refundDate: json['refund_date'] != null 
-          ? DateTime.parse(json['refund_date']) 
+      refundDate: json['refund_date'] != null
+          ? DateTime.parse(json['refund_date'])
           : null,
+      refundedById: json['refunded_by_id'],
       notes: json['notes'],
+      createdById: json['created_by_id'],
       createdAt: DateTime.parse(json['created_at']),
       updatedAt: DateTime.parse(json['updated_at']),
       patientName: json['patient_name'],
@@ -116,11 +150,15 @@ class Bill {
       appointmentType: json['appointment_type'],
       appointmentStatus: json['appointment_status'],
       createdByName: json['created_by_name'],
-      items: json['items'] != null 
-          ? (json['items'] as List).map((item) => BillItem.fromJson(item)).toList()
+      items: json['items'] != null
+          ? (json['items'] as List)
+              .map((item) => BillItem.fromJson(item))
+              .toList()
           : null,
       transactions: json['transactions'] != null
-          ? (json['transactions'] as List).map((tx) => PaymentTransaction.fromJson(tx)).toList()
+          ? (json['transactions'] as List)
+              .map((tx) => PaymentTransaction.fromJson(tx))
+              .toList()
           : null,
     );
   }
@@ -174,6 +212,12 @@ class Bill {
         return paymentStatus;
     }
   }
+
+  // Calculate remaining amount
+  double get remainingAmount => finalAmount - paidAmount;
+
+  // Check if bill is fully paid
+  bool get isFullyPaid => paidAmount >= finalAmount;
 }
 
 class BillItem {
@@ -250,8 +294,8 @@ class PaymentTransaction {
       bankName: json['bank_name'],
       transactionId: json['transaction_id'],
       referenceNumber: json['reference_number'],
-      transactionDate: json['transaction_date'] != null 
-          ? DateTime.parse(json['transaction_date']) 
+      transactionDate: json['transaction_date'] != null
+          ? DateTime.parse(json['transaction_date'])
           : null,
       notes: json['notes'],
       createdById: json['created_by_id'],
@@ -313,14 +357,14 @@ class InsuranceClaim {
       claimedAmount: (json['claimed_amount'] as num).toDouble(),
       approvedAmount: (json['approved_amount'] as num).toDouble(),
       status: json['status'],
-      submissionDate: json['submission_date'] != null 
-          ? DateTime.parse(json['submission_date']) 
+      submissionDate: json['submission_date'] != null
+          ? DateTime.parse(json['submission_date'])
           : null,
-      approvalDate: json['approval_date'] != null 
-          ? DateTime.parse(json['approval_date']) 
+      approvalDate: json['approval_date'] != null
+          ? DateTime.parse(json['approval_date'])
           : null,
-      paymentDate: json['payment_date'] != null 
-          ? DateTime.parse(json['payment_date']) 
+      paymentDate: json['payment_date'] != null
+          ? DateTime.parse(json['payment_date'])
           : null,
       notes: json['notes'],
       createdAt: DateTime.parse(json['created_at']),
@@ -328,8 +372,8 @@ class InsuranceClaim {
       billNumber: json['bill_number'],
       patientName: json['patient_name'],
       patientRecordId: json['patient_record_id'],
-      totalAmount: json['total_amount'] != null 
-          ? (json['total_amount'] as num).toDouble() 
+      totalAmount: json['total_amount'] != null
+          ? (json['total_amount'] as num).toDouble()
           : null,
     );
   }
@@ -438,9 +482,8 @@ class BillsResponse {
 
   factory BillsResponse.fromJson(Map<String, dynamic> json) {
     return BillsResponse(
-      bills: (json['bills'] as List)
-          .map((bill) => Bill.fromJson(bill))
-          .toList(),
+      bills:
+          (json['bills'] as List).map((bill) => Bill.fromJson(bill)).toList(),
       pagination: Pagination.fromJson(json['pagination']),
     );
   }
@@ -464,7 +507,6 @@ class InsuranceClaimsResponse {
     );
   }
 }
-// Add to billing_model.dart
 
 class ReportHistory {
   final int id;
@@ -497,7 +539,6 @@ class ReportHistory {
     );
   }
 }
-// Add to billing_model.dart
 
 class TreasuryTransaction {
   final int id;
@@ -514,10 +555,12 @@ class TreasuryTransaction {
   final DateTime transactionDate;
   final String status;
   final DateTime? reconciledAt;
+  final int? reconciledById;
   final String? notes;
+  final int createdById;
   final DateTime createdAt;
   final DateTime updatedAt;
-  
+
   // Joined fields
   final String? patientName;
   final String? billNumber;
@@ -538,7 +581,9 @@ class TreasuryTransaction {
     required this.transactionDate,
     required this.status,
     this.reconciledAt,
+    this.reconciledById,
     this.notes,
+    required this.createdById,
     required this.createdAt,
     required this.updatedAt,
     this.patientName,
@@ -561,10 +606,12 @@ class TreasuryTransaction {
       bankName: json['bank_name'],
       transactionDate: DateTime.parse(json['transaction_date']),
       status: json['status'],
-      reconciledAt: json['reconciled_at'] != null 
-          ? DateTime.parse(json['reconciled_at']) 
+      reconciledAt: json['reconciled_at'] != null
+          ? DateTime.parse(json['reconciled_at'])
           : null,
+      reconciledById: json['reconciled_by_id'],
       notes: json['notes'],
+      createdById: json['created_by_id'],
       createdAt: DateTime.parse(json['created_at']),
       updatedAt: DateTime.parse(json['updated_at']),
       patientName: json['patient_name'],
@@ -620,7 +667,7 @@ class CashDrawer {
   final DateTime openedAt;
   final DateTime? closedAt;
   final String? notes;
-  
+
   // Joined fields
   final String? openedByName;
   final String? closedByName;
@@ -650,8 +697,8 @@ class CashDrawer {
       id: json['id'],
       date: DateTime.parse(json['date']),
       openingBalance: (json['opening_balance'] as num).toDouble(),
-      closingBalance: json['closing_balance'] != null 
-          ? (json['closing_balance'] as num).toDouble() 
+      closingBalance: json['closing_balance'] != null
+          ? (json['closing_balance'] as num).toDouble()
           : null,
       totalCashSales: (json['total_cash_sales'] as num).toDouble(),
       totalCashRefunds: (json['total_cash_refunds'] as num).toDouble(),
@@ -662,9 +709,8 @@ class CashDrawer {
       openedById: json['opened_by_id'],
       closedById: json['closed_by_id'],
       openedAt: DateTime.parse(json['opened_at']),
-      closedAt: json['closed_at'] != null 
-          ? DateTime.parse(json['closed_at']) 
-          : null,
+      closedAt:
+          json['closed_at'] != null ? DateTime.parse(json['closed_at']) : null,
       notes: json['notes'],
       openedByName: json['opened_by_name'],
       closedByName: json['closed_by_name'],
@@ -704,7 +750,7 @@ class TreasuryDashboard {
       categorySummary: (dashboard['category_summary'] as List)
           .map((cs) => CategorySummary.fromJson(cs))
           .toList(),
-      cashDrawer: dashboard['cash_drawer'] != null 
+      cashDrawer: dashboard['cash_drawer'] != null
           ? CashDrawer.fromJson(dashboard['cash_drawer'])
           : null,
     );

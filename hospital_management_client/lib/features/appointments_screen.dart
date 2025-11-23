@@ -7,6 +7,8 @@ import 'package:hospital_management_client/core/models/billing_model.dart';
 import 'package:hospital_management_client/core/providers/billing_provider.dart';
 import 'package:hospital_management_client/core/providers/router_provider.dart';
 import 'package:hospital_management_client/shared/widgets/appointments/appointment_booking_dialog.dart';
+import 'package:hospital_management_client/shared/widgets/billing/dialogs/payment_dialog.dart';
+import 'package:hospital_management_client/shared/widgets/billing/dialogs/refund_dialog.dart';
 import 'package:syncfusion_flutter_datagrid/datagrid.dart';
 import 'package:syncfusion_flutter_core/theme.dart';
 import 'package:hospital_management_client/core/providers/appointment_provider.dart';
@@ -32,7 +34,7 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
   // Get current user role from userProvider
   String? get _currentUserRole => ref.watch(userProvider)?.role;
 
-  // Permission checks - UPDATED FOR REFUND LOGIC
+  // Permission checks
   bool get _canCreateAppointment =>
       _currentUserRole == 'receptionist' ||
       _currentUserRole == 'admin' ||
@@ -62,20 +64,22 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
   @override
   void initState() {
     super.initState();
+    _loadInitialData();
+  }
+
+  void _loadInitialData() {
     Future.microtask(() {
       ref.read(appointmentProvider.notifier).loadAppointments();
     });
   }
 
   void _refreshAppointments() {
-    Future.microtask(() {
-      ref.read(appointmentProvider.notifier).loadAppointments(
-            status: _selectedStatus,
-            date: _selectedDate,
-            medicalStaffId: _selectedStaffId,
-            hasBill: _hasBill,
-          );
-    });
+    ref.read(appointmentProvider.notifier).loadAppointments(
+          status: _selectedStatus.isNotEmpty ? _selectedStatus : null,
+          date: _selectedDate.isNotEmpty ? _selectedDate : null,
+          medicalStaffId: _selectedStaffId,
+          hasBill: _hasBill,
+        );
   }
 
   @override
@@ -166,10 +170,7 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
       {'value': 'pending', 'label': 'pending'},
       {'value': 'scheduled', 'label': 'scheduled'},
       {'value': 'cancelled', 'label': 'cancelled'},
-      {
-        'value': 'refunded',
-        'label': 'refunded'
-      }, // UPDATED: added refunded status
+      {'value': 'refunded', 'label': 'refunded'},
     ];
 
     return Container(
@@ -465,10 +466,8 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
       context: context,
       builder: (context) => AppointmentFormDialog(appointment: appointment),
     ).then((_) {
-      Future.microtask(() {
-        _refreshAppointments();
-        ref.invalidate(appointmentStatsProvider);
-      });
+      _refreshAppointments();
+      ref.invalidate(appointmentStatsProvider);
     });
   }
 
@@ -531,39 +530,22 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
       );
     }
 
-    // Generate bill action - for appointments without bills that require billing
-    if (appointment.requiresBilling &&
-        _canGenerateBill &&
-        !appointment.hasBill &&
-        !appointment.isCancelled) {
+    // Process payment action - for pending appointments that require payment
+    if (appointment.canProcessPayment && _canGenerateBill) {
       actions.add(
         FilledButton(
-          onPressed: () => _generateBillForAppointment(appointment).then(
-            (value) => _updateAppointmentStatus(appointment, 'scheduled'),
-          ),
+          onPressed: () => _processPaymentForAppointment(appointment),
           style: FilledButton.styleFrom(backgroundColor: AppColors.success),
-          child: Text('generate_bill'.tr()),
+          child: Text('process_payment'.tr()),
         ),
       );
     }
 
-    // Status update actions - UPDATED WITH REFUND LOGIC
+    // Status update actions
     if (_canUpdateStatus) {
-      // if (appointment.isPending) {
-      //   actions.add(
-      //     FilledButton(
-      //       onPressed: () => _updateAppointmentStatus(appointment, 'scheduled'),
-      //       style: FilledButton.styleFrom(backgroundColor: AppColors.success),
-      //       child: Text('confirm'.tr()),
-      //     ),
-      //   );
-      // }
-
       // Cancel action with payment check
       if (appointment.canBeCancelled) {
-        final canCancel = appointment.hasBill
-            ? _canCancelWithPayment // Only admin/accountant can cancel with payment
-            : true; // Any role can cancel if no payment
+        final canCancel = appointment.hasBill ? _canCancelWithPayment : true;
 
         if (canCancel) {
           actions.add(
@@ -578,7 +560,6 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
       }
       // Refund action - only for cancelled appointments with payment
       if (appointment.isCancelled && appointment.hasBill && _canProcessRefund) {
-        // Check if refund is already processed
         final isRefunded = appointment.status == 'refunded';
 
         if (!isRefunded) {
@@ -592,7 +573,7 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
         } else {
           actions.add(
             FilledButton(
-              onPressed: null, // Disabled if already refunded
+              onPressed: null,
               style: FilledButton.styleFrom(backgroundColor: AppColors.success),
               child: Text('refunded'.tr()),
             ),
@@ -604,8 +585,50 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
     return actions;
   }
 
-  Future<void> _processRefundForAppointment(Appointment appointment) async {
-    // First, we need to get the bill ID associated with this appointment
+// Add this new method for payment processing:
+  Future<void> _processPaymentForAppointment(Appointment appointment) async {
+    final paymentData = await _showPaymentDialog(context, appointment);
+
+    if (paymentData == null) return;
+
+    SmartDialog.showLoading(msg: 'processing_payment'.tr());
+
+    try {
+      final result =
+          await ref.read(billingProvider.notifier).processAppointmentPayment(
+                appointmentId: int.parse(appointment.id),
+                paymentData: paymentData,
+              );
+
+      SmartDialog.dismiss();
+
+      if (result.isSuccess && mounted) {
+        SmartDialog.showToast('payment_processed_successfully'.tr());
+        _refreshAppointments();
+        ref.invalidate(appointmentStatsProvider);
+        ref.invalidate(billingProvider);
+        SmartDialog.dismiss(); // Close details dialog
+      } else if (mounted) {
+        SmartDialog.showToast(result.error);
+      }
+    } catch (e) {
+      SmartDialog.dismiss();
+      SmartDialog.showToast('failed_to_process_payment'.tr());
+    }
+  }
+
+// Add payment dialog method
+  Future<Map<String, dynamic>?> _showPaymentDialog(
+      BuildContext context, Appointment appointment) async {
+    return await SmartDialog.show<Map<String, dynamic>>(
+      builder: (context) {
+        return PaymentDialog(appointment: appointment);
+      },
+    );
+  }
+
+Future<void> _processRefundForAppointment(Appointment appointment) async {
+  try {
     final billId = await _getBillIdForAppointment(appointment);
 
     if (billId == null) {
@@ -613,78 +636,102 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
       return;
     }
 
-    final confirmed = await _showConfirmationDialog(
-      title: 'process_refund'.tr(),
-      message:
-          'process_refund_confirmation'.tr(args: [appointment.patientName]),
-    );
+    // Additional validation
+    if (billId <= 0) {
+      SmartDialog.showToast('invalid_bill_id'.tr());
+      return;
+    }
 
-    if (!confirmed) return;
+    debugPrint('Processing refund for Bill ID: $billId (type: ${billId.runtimeType})');
+
+    final refundData = await _showRefundDialog(context, appointment, billId);
+    if (refundData == null) return;
 
     SmartDialog.showLoading(msg: 'processing_refund'.tr());
 
-    try {
-      final result = await ref.read(billingProvider.notifier).processRefund(
-        billId,
-        {
-          'refund_amount': appointment.serviceFee,
-          'refund_reason': 'Appointment cancellation',
-          'appointment_id': appointment.id,
-        },
-      );
+    final result = await ref.read(billingProvider.notifier).processRefundWithTreasury(
+      billId,
+      refundData,
+    );
 
-      SmartDialog.dismiss();
+    SmartDialog.dismiss();
 
-      if (result.isSuccess && mounted) {
-        SmartDialog.showToast('refund_processed_successfully'.tr());
-        _refreshAppointments();
-        ref.invalidate(appointmentStatsProvider);
-        ref.invalidate(billingProvider); // Refresh billing data
-        SmartDialog.dismiss(); // Close the details dialog
-      } else if (mounted) {
-        SmartDialog.showToast(result.error);
-      }
-    } catch (e) {
+    if (result.isSuccess && mounted) {
+      SmartDialog.showToast('refund_processed_successfully'.tr());
+      _refreshAppointments();
+      ref.invalidate(appointmentStatsProvider);
+      ref.invalidate(billingProvider);
       SmartDialog.dismiss();
-      SmartDialog.showToast('failed_to_process_refund'.tr());
+    } else if (mounted) {
+      SmartDialog.showToast(result.error);
     }
+  } catch (e) {
+    SmartDialog.dismiss();
+    debugPrint('Refund error: $e');
+    SmartDialog.showToast('failed_to_process_refund'.tr());
+  }
+}
+  Future<Map<String, dynamic>?> _showRefundDialog(
+      BuildContext context, Appointment appointment, int billId) async {
+    return await SmartDialog.show<Map<String, dynamic>>(
+      builder: (context) {
+        return RefundDialog(
+          appointment: appointment,
+          billId: billId,
+        );
+      },
+    );
   }
 
-  Future<int?> _getBillIdForAppointment(Appointment appointment) async {
-    try {
-      // Load bills to find the one associated with this appointment
-      await ref.read(billingProvider.notifier).loadBills();
-      final bills = ref.read(billingProvider).bills;
+Future<int?> _getBillIdForAppointment(Appointment appointment) async {
+  try {
+    await ref.read(billingProvider.notifier).loadBills();
+    final bills = ref.read(billingProvider).bills;
 
-      // Find bill for this appointment
-      final bill = bills.firstWhere(
-        (bill) => bill.appointmentId?.toString() == appointment.id,
-        orElse: () => Bill(
-            id: 0,
-            patientId: 0,
-            billNumber: 'billNumber',
-            billDate: DateTime.now(),
-            dueDate: DateTime.now(),
-            totalAmount: 0,
-            discountAmount: 0,
-            finalAmount: 0,
-            paidAmount: 0,
-            balanceAmount: 0,
-            paymentStatus: 'paymentStatus',
-            paymentMethod: 'paymentMethod',
-            insuranceClaimStatus: 'insuranceClaimStatus',
-            insurancePaidAmount: 0,
-            refundAmount: 0,
-            createdAt: DateTime.now(),
-            updatedAt: DateTime.now()),
-      );
+    // Find bill for this appointment
+    final bill = bills.firstWhere(
+      (bill) {
+        // Handle both string and int comparisons safely
+        if (bill.appointmentId == null) return false;
+        
+        final billAppointmentId = bill.appointmentId.toString();
+        final appointmentId = appointment.id.toString();
+        
+        return billAppointmentId == appointmentId;
+      },
+      orElse: () => Bill(
+        id: 0,
+        patientId: 0,
+        createdById: 0,
+        billNumber: '',
+        billDate: DateTime.now(),
+        dueDate: DateTime.now(),
+        totalAmount: 0,
+        discountAmount: 0,
+        finalAmount: 0,
+        paidAmount: 0,
+        balanceAmount: 0,
+        paymentStatus: '',
+        paymentMethod: '',
+        insuranceClaimStatus: '',
+        insurancePaidAmount: 0,
+        refundAmount: 0,
+        createdAt: DateTime.now(),
+        updatedAt: DateTime.now(),
+      ),
+    );
 
-      return bill.id != 0 ? bill.id : null;
-    } catch (e) {
-      return null;
-    }
+    if (bill.id != 0) {
+      // Ensure we return an integer
+      return bill.id;
+        }
+
+    return null;
+  } catch (e) {
+    debugPrint('Error getting bill ID for appointment: $e');
+    return null;
   }
-
+}
   Future<void> _generateBillForAppointment(Appointment appointment) async {
     final confirmed = await _showConfirmationDialog(
       title: 'generate_bill'.tr(),
@@ -696,27 +743,24 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
     SmartDialog.showLoading(msg: 'generating_bill'.tr());
 
     try {
-      // Use the billing provider to generate the bill
-      final result =
-          await ref.read(billingProvider.notifier).generateBillFromAppointment(
-                int.parse(appointment.id),
-              );
+      // Use the billing provider's generateBillFromAppointment method
+      final result = await ref
+          .read(billingProvider.notifier)
+          .generateBillFromAppointment(int.parse(appointment.id));
 
       SmartDialog.dismiss();
 
       if (result.isSuccess) {
         SmartDialog.showToast('bill_generated_successfully'.tr());
 
-        // Refresh both appointments and billing data
+        // Refresh appointments and billing data
         _refreshAppointments();
-
-        // Also refresh billing data if the user is on billing screen
         ref.invalidate(billingProvider);
 
         // Show success details
         _showBillGenerationSuccess(appointment, result.data!);
       } else {
-        SmartDialog.showToast('failed_to_generate_bill'.tr());
+        SmartDialog.showToast(result.error);
         _showBillGenerationError(result.error);
       }
     } catch (e) {
@@ -844,7 +888,8 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
 
   void _navigateToBillingScreen() {
     SmartDialog.showToast('navigating_to_billing'.tr());
-    // context.pushNamed('name');
+    // Navigate to billing screen
+    // context.pushNamed('billing');
   }
 
   Widget _buildDetailRow(String label, String value) {
@@ -877,7 +922,6 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
       confirmationMessage =
           'cancel_appointment_confirmation'.tr(args: [appointment.patientName]);
 
-      // Additional warning if payment exists and user doesn't have refund permission
       if (appointment.hasBill && !_canCancelWithPayment) {
         SmartDialog.showToast(
             'only_admin_accountant_can_cancel_with_payment'.tr());
@@ -912,7 +956,7 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
         SmartDialog.showToast('Status updated successfully');
         _refreshAppointments();
         ref.invalidate(appointmentStatsProvider);
-        SmartDialog.dismiss(); // Close the details dialog
+        SmartDialog.dismiss();
       } else if (mounted) {
         SmartDialog.showToast(result.error);
       }
@@ -1055,16 +1099,16 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
           ),
           isMobile: isMobile,
         ),
-        _StatCard(
-          title: 'refunded'.tr(), // NEW: Added refunded stat card
-          value: stats.refunded.toString(),
-          icon: Icons.money_off,
-          color: AppColors.warning,
-          gradient: const LinearGradient(
-            colors: [Color(0xFFFF9800), Color(0xFFFFB74D)],
-          ),
-          isMobile: isMobile,
-        ),
+        // _StatCard(
+        //   title: 'refunded'.tr(),
+        //   value: stats.completed.toString(),
+        //   icon: Icons.money_off,
+        //   color: AppColors.warning,
+        //   gradient: const LinearGradient(
+        //     colors: [Color(0xFFFF9800), Color(0xFFFFB74D)],
+        //   ),
+        //   isMobile: isMobile,
+        // ),
       ],
     );
   }
@@ -1118,7 +1162,7 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
           isMobile: isMobile,
         ),
         _LoadStatCard(
-          title: 'refunded'.tr(), // NEW: Added refunded loading card
+          title: 'refunded'.tr(),
           icon: Icons.money_off,
           color: AppColors.warning,
           gradient: const LinearGradient(
@@ -1152,13 +1196,13 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
     final screenWidth = MediaQuery.sizeOf(context).width;
     if (screenWidth < 480) return 2;
     if (screenWidth < 768) return 3;
-    return 6; // Increased to accommodate new stat card
+    return 6;
   }
 
   double _getChildAspectRatio(BuildContext context) {
     final screenWidth = MediaQuery.sizeOf(context).width;
     if (screenWidth < 480) return 1.1;
-    return 1.5; // Adjusted for more cards
+    return 1.5;
   }
 }
 
@@ -1236,146 +1280,138 @@ class AppointmentDataSource extends DataGridSource {
   }
 
   Widget _buildBillingChip(Appointment appointment) {
+    final billingStatus = appointment.billingStatus;
+
     if (appointment.serviceFee <= 0) {
-      return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        decoration: BoxDecoration(
-          color: AppColors.grey400.withValues(alpha: 0.1),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppColors.grey400),
-        ),
-        child: Text(
-          'no_fee'.tr(),
-          style: TextStyle(
-            color: AppColors.grey400,
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-          ),
-          textAlign: TextAlign.center,
-        ),
+      return _buildChip(
+        text: 'no_fee'.tr(),
+        color: AppColors.grey400,
       );
     }
 
-    if (appointment.isCancelled && appointment.hasBill) {
-      // Check if refund is already processed
-      final isRefunded = appointment.status == 'refunded';
-
-      return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        decoration: BoxDecoration(
-          color: isRefunded
-              ? AppColors.success.withValues(alpha: 0.1)
-              : AppColors.error.withValues(alpha: 0.1),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: isRefunded ? AppColors.success : AppColors.error,
-          ),
-        ),
-        child: GestureDetector(
-          onTap: isRefunded
-              ? null // No action if already refunded
-              : () {
-                  // Trigger refund process
-                  onViewDetails(appointment);
-                },
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                isRefunded ? 'refunded'.tr() : 'has_refund'.tr(),
-                style: TextStyle(
-                  color: isRefunded ? AppColors.success : AppColors.error,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              if (!isRefunded) ...[
-                const SizedBox(width: 4),
-                Icon(
-                  Icons.replay,
-                  size: 14,
-                  color: AppColors.error,
-                ),
-              ],
-            ],
-          ),
-        ),
-      );
+    // Handle cancelled appointments with billing status
+    if (appointment.isCancelled) {
+      switch (billingStatus) {
+        case 'refunded':
+          return _buildRefundedChip(appointment);
+        case 'paid':
+        case 'billed':
+          return _buildCancelledWithPaymentChip(appointment);
+        case 'cancelled':
+        case 'pending':
+        case 'overdue':
+        default:
+          return _buildCancelledChip();
+      }
     }
 
-    if (appointment.isCancelled && !appointment.hasBill) {
-      return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        decoration: BoxDecoration(
-          color: AppColors.error.withValues(alpha: 0.1),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppColors.error),
-        ),
-        child: Text(
-          'is_cancelled'.tr(),
-          style: TextStyle(
-            color: AppColors.error,
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-          ),
-          textAlign: TextAlign.center,
-        ),
-      );
+    // Handle active appointments with billing status
+    switch (billingStatus) {
+      case 'paid':
+        return _buildChip(text: 'paid'.tr(), color: AppColors.success);
+      case 'billed':
+        return _buildChip(
+            text: 'partial_payment'.tr(), color: AppColors.warning);
+      case 'overdue':
+        return _buildChip(text: 'overdue'.tr(), color: AppColors.error);
+      case 'refunded':
+        return _buildRefundedChip(appointment);
+      case 'cancelled':
+        return _buildCancelledChip();
+      default:
+        return _buildPendingBillChip(appointment);
     }
+  }
 
-    if (appointment.hasBill) {
-      return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        decoration: BoxDecoration(
-          color: AppColors.success.withValues(alpha: 0.1),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppColors.success),
-        ),
-        child: Text(
-          'bill_generated'.tr(),
-          style: TextStyle(
-            color: AppColors.success,
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-          ),
-          textAlign: TextAlign.center,
-        ),
-      );
-    }
-
-    // Appointment requires billing but no bill generated
+// Helper methods for different chip types
+  Widget _buildChip({
+    required String text,
+    required Color color,
+    VoidCallback? onTap,
+    Widget? trailing,
+  }) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
-        color: AppColors.warning.withValues(alpha: 0.1),
+        color: color.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.warning),
+        border: Border.all(color: color),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            'needs_bill'.tr(),
-            style: TextStyle(
-              color: AppColors.warning,
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
+      child: onTap != null || trailing != null
+          ? GestureDetector(
+              onTap: onTap,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    text,
+                    style: TextStyle(
+                      color: color,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                  if (trailing != null) ...[
+                    const SizedBox(width: 4),
+                    trailing,
+                  ],
+                ],
+              ),
+            )
+          : Text(
+              text,
+              style: TextStyle(
+                color: color,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+              textAlign: TextAlign.center,
             ),
-          ),
-          if (canGenerateBill) ...[
-            const SizedBox(width: 4),
-            GestureDetector(
+    );
+  }
+
+  Widget _buildRefundedChip(Appointment appointment) {
+    return _buildChip(
+      text: 'refunded'.tr(),
+      color: AppColors.success,
+    );
+  }
+
+  Widget _buildCancelledWithPaymentChip(Appointment appointment) {
+    return _buildChip(
+      text: 'has_refund'.tr(),
+      color: AppColors.error,
+      onTap: () => onViewDetails(appointment),
+      trailing: const Icon(
+        Icons.replay,
+        size: 14,
+        color: AppColors.error,
+      ),
+    );
+  }
+
+  Widget _buildCancelledChip() {
+    return _buildChip(
+      text: 'is_cancelled'.tr(),
+      color: AppColors.error,
+    );
+  }
+
+  Widget _buildPendingBillChip(Appointment appointment) {
+    return _buildChip(
+      text: 'needs_bill'.tr(),
+      color: AppColors.warning,
+      trailing: canGenerateBill
+          ? GestureDetector(
               onTap: () => onGenerateBill(appointment),
               child: Icon(
                 Icons.add_circle_outline,
                 size: 14,
                 color: AppColors.warning,
               ),
-            ),
-          ],
-        ],
-      ),
+            )
+          : null,
     );
   }
 }

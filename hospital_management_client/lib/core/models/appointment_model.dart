@@ -1,5 +1,6 @@
-// lib/core/models/appointment_model.dart - SEPARATED FROM BILLING
+// lib/core/models/appointment_model.dart - COMPLETELY REFACTORED
 import 'package:flutter/material.dart';
+import 'package:hospital_management_client/core/models/common_models.dart';
 
 @immutable
 class Appointment {
@@ -17,6 +18,7 @@ class Appointment {
   final String reason;
   final bool isEmergency;
   final String status;
+  final String billingStatus;
   final double serviceFee;
   final String? serviceType;
   final String notes;
@@ -24,8 +26,11 @@ class Appointment {
   final DateTime createdAt;
   final DateTime? updatedAt;
 
-  // Bill-related fields - SEPARATED
+  // REFACTORED: Bill-related fields now match database
   final bool hasBill;
+  final int? billId;
+  final String? billNumber;
+  final String? billPaymentStatus;
 
   const Appointment({
     required this.id,
@@ -42,15 +47,19 @@ class Appointment {
     required this.reason,
     required this.isEmergency,
     required this.status,
+    required this.billingStatus,
     required this.serviceFee,
     this.serviceType,
     required this.notes,
     required this.createdById,
     required this.createdAt,
     this.updatedAt,
-    
-    // Bill-related fields
+
+    // REFACTORED: Bill fields
     required this.hasBill,
+    this.billId,
+    this.billNumber,
+    this.billPaymentStatus,
   });
 
   factory Appointment.fromJson(Map<String, dynamic> json) {
@@ -69,15 +78,23 @@ class Appointment {
       reason: json['reason'] ?? '',
       isEmergency: json['is_emergency'] == 1 || json['is_emergency'] == true,
       status: json['status'] ?? 'pending',
+      billingStatus: json['billing_status'] ?? 'unbilled',
       serviceFee: (json['service_fee'] ?? 0).toDouble(),
       serviceType: json['service_type'],
       notes: json['notes'] ?? '',
       createdById: json['created_by_id'].toString(),
       createdAt: DateTime.parse(json['created_at']),
-      updatedAt: json['updated_at'] != null ? DateTime.parse(json['updated_at']) : null,
-      
-      // Bill-related fields
+      updatedAt: json['updated_at'] != null
+          ? DateTime.parse(json['updated_at'])
+          : null,
+
+      // REFACTORED: Bill fields now match database structure
       hasBill: json['has_bill'] == 1 || json['has_bill'] == true,
+      billId: json['bill_id'] != null
+          ? int.tryParse(json['bill_id'].toString())
+          : null,
+      billNumber: json['bill_number'],
+      billPaymentStatus: json['bill_payment_status'],
     );
   }
 
@@ -97,6 +114,7 @@ class Appointment {
       'reason': reason,
       'is_emergency': isEmergency,
       'status': status,
+      'billing_status': billingStatus,
       'service_fee': serviceFee,
       'service_type': serviceType,
       'notes': notes,
@@ -104,6 +122,9 @@ class Appointment {
       'created_at': createdAt.toIso8601String(),
       'updated_at': updatedAt?.toIso8601String(),
       'has_bill': hasBill,
+      'bill_id': billId,
+      'bill_number': billNumber,
+      'bill_payment_status': billPaymentStatus,
     };
   }
 
@@ -113,64 +134,83 @@ class Appointment {
   bool get isCancelled => status == 'cancelled';
   bool get isCompleted => status == 'completed';
 
-  // Combined status helpers
-  bool get requiresBilling => serviceFee > 0 && !hasBill;
-  bool get canGenerateBill => isPending && serviceFee > 0 && !hasBill;
+  // Billing status helpers - UPDATED
+  bool get isUnbilled => billingStatus == 'unbilled';
+  bool get isBilled => billingStatus == 'billed';
+  bool get isPaid => billingStatus == 'paid';
+  bool get isRefunded => billingStatus == 'refunded';
 
+  // Combined status helpers - REFACTORED
+  bool get requiresBilling => serviceFee > 0 && isUnbilled;
+  bool get canProcessPayment => serviceFee > 0 && (isUnbilled || isBilled);
+  bool get canGenerateBill => serviceFee > 0 && isUnbilled && !hasBill;
+  bool get hasActiveBill => hasBill && billId != null;
+
+  // Status display
   String get statusDisplay {
     switch (status) {
       case 'pending':
         return 'Pending';
       case 'scheduled':
         return 'Scheduled';
-      case 'cancelled':
-        return 'Cancelled';
       case 'completed':
         return 'Completed';
+      case 'cancelled':
+        return 'Cancelled';
+      case 'no_show':
+        return 'No Show';
       default:
         return status;
     }
   }
 
-  // Status change permissions
-  bool get canBeScheduled => isPending;
-  bool get canBeCancelled => isPending || isScheduled;
-  bool get canBeCompleted => isScheduled;
+  // Billing status display
+  String get billingStatusDisplay {
+    switch (billingStatus) {
+      case 'unbilled':
+        return 'Unbilled';
+      case 'billed':
+        return 'Billed';
+      case 'paid':
+        return 'Paid';
+      case 'refunded':
+        return 'Refunded';
+      default:
+        return billingStatus;
+    }
+  }
 
-  // Color coding for status
+  // Status colors
   Color get statusColor {
     switch (status) {
       case 'pending':
         return Colors.orange;
       case 'scheduled':
+        return Colors.blue;
+      case 'completed':
         return Colors.green;
       case 'cancelled':
         return Colors.red;
-      case 'completed':
-        return Colors.blue;
+      case 'no_show':
+        return Colors.grey;
       default:
         return Colors.grey;
     }
   }
 
-  // Billing status display
-  String get billingStatusDisplay {
-    if (!hasBill && serviceFee > 0) {
-      return 'Bill Required';
-    } else if (hasBill) {
-      return 'Bill Generated';
-    } else {
-      return 'No Bill Needed';
-    }
-  }
-
+  // Billing status color
   Color get billingStatusColor {
-    if (!hasBill && serviceFee > 0) {
-      return Colors.orange;
-    } else if (hasBill) {
-      return Colors.green;
-    } else {
-      return Colors.grey;
+    switch (billingStatus) {
+      case 'unbilled':
+        return Colors.orange;
+      case 'billed':
+        return Colors.blue;
+      case 'paid':
+        return Colors.green;
+      case 'refunded':
+        return Colors.red;
+      default:
+        return Colors.grey;
     }
   }
 
@@ -192,6 +232,12 @@ class Appointment {
     }
   }
 
+  // Business logic methods - REFACTORED
+  bool get canBeScheduled => isPending && (isPaid || serviceFee == 0);
+  bool get canBeCancelled => isPending || isScheduled;
+  bool get canProcessRefund => isCancelled && isPaid;
+  bool get canEdit => isPending;
+
   Appointment copyWith({
     String? id,
     String? patientId,
@@ -207,6 +253,7 @@ class Appointment {
     String? reason,
     bool? isEmergency,
     String? status,
+    String? billingStatus,
     double? serviceFee,
     String? serviceType,
     String? notes,
@@ -214,6 +261,9 @@ class Appointment {
     DateTime? createdAt,
     DateTime? updatedAt,
     bool? hasBill,
+    int? billId,
+    String? billNumber,
+    String? billPaymentStatus,
   }) {
     return Appointment(
       id: id ?? this.id,
@@ -230,6 +280,7 @@ class Appointment {
       reason: reason ?? this.reason,
       isEmergency: isEmergency ?? this.isEmergency,
       status: status ?? this.status,
+      billingStatus: billingStatus ?? this.billingStatus,
       serviceFee: serviceFee ?? this.serviceFee,
       serviceType: serviceType ?? this.serviceType,
       notes: notes ?? this.notes,
@@ -237,10 +288,23 @@ class Appointment {
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       hasBill: hasBill ?? this.hasBill,
+      billId: billId ?? this.billId,
+      billNumber: billNumber ?? this.billNumber,
+      billPaymentStatus: billPaymentStatus ?? this.billPaymentStatus,
     );
   }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is Appointment && other.id == id;
+  }
+
+  @override
+  int get hashCode => id.hashCode;
 }
 
+// Supporting classes remain the same but work with refactored Appointment
 @immutable
 class AppointmentsResponse {
   final List<Appointment> appointments;
@@ -262,55 +326,40 @@ class AppointmentsResponse {
 }
 
 @immutable
-class Pagination {
-  final int page;
-  final int limit;
-  final int total;
-  final int pages;
-
-  const Pagination({
-    required this.page,
-    required this.limit,
-    required this.total,
-    required this.pages,
-  });
-
-  factory Pagination.fromJson(Map<String, dynamic> json) {
-    return Pagination(
-      page: json['page'] ?? 1,
-      limit: json['limit'] ?? 10,
-      total: json['total'] ?? 0,
-      pages: json['pages'] ?? 1,
-    );
-  }
-}
-
-@immutable
 class AppointmentStats {
   final int pending;
   final int scheduled;
+  final int completed;
   final int cancelled;
-  final int refunded;
   final int today;
   final int total;
+  final int unbilled;
+  final int billed;
+  final int paid;
 
   const AppointmentStats({
     required this.pending,
     required this.scheduled,
+    required this.completed,
     required this.cancelled,
-    required this.refunded,
     required this.today,
     required this.total,
+    required this.unbilled,
+    required this.billed,
+    required this.paid,
   });
 
   factory AppointmentStats.fromJson(Map<String, dynamic> json) {
     return AppointmentStats(
       pending: json['pending'] ?? 0,
       scheduled: json['scheduled'] ?? 0,
+      completed: json['completed'] ?? 0,
       cancelled: json['cancelled'] ?? 0,
-      refunded: json['refunded'] ?? 0,
       today: json['today'] ?? 0,
       total: json['total'] ?? 0,
+      unbilled: json['unbilled'] ?? 0,
+      billed: json['billed'] ?? 0,
+      paid: json['paid'] ?? 0,
     );
   }
 }

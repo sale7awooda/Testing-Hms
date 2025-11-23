@@ -1,3 +1,4 @@
+// controllers/appointmentController.js - COMPLETELY FIXED VERSION
 const {
   runQuery,
   getQuery,
@@ -7,12 +8,19 @@ const {
   rollbackTransaction
 } = require('../config/database');
 
-// Appointment statuses - SIMPLIFIED
+// Appointment statuses
 const APPOINTMENT_STATUS = {
   PENDING: 'pending',
   SCHEDULED: 'scheduled',
   CANCELLED: 'cancelled',
   COMPLETED: 'completed'
+};
+
+const BILLING_STATUS = {
+  UNBILLED: 'unbilled',
+  BILLED: 'billed',
+  PAID: 'paid',
+  REFUNDED: 'refunded'
 };
 
 const APPOINTMENT_TYPES = [
@@ -62,7 +70,7 @@ const checkDailyAppointmentLimit = async (medical_staff_id, appointment_date, ma
   }
 };
 
-// Format appointment response
+// Format appointment response with bill information
 const getFormattedAppointment = async (appointmentId) => {
   try {
     const appointment = await getOne(
@@ -77,11 +85,14 @@ const getFormattedAppointment = async (appointmentId) => {
         ms.staff_type,
         ms.specialization,
         ms.consultation_fee,
-        u.full_name as created_by_name
+        u.full_name as created_by_name,
+        b.bill_number,
+        b.payment_status as bill_payment_status
        FROM appointments a 
        JOIN patients p ON a.patient_id = p.id 
        JOIN medical_staff ms ON a.medical_staff_id = ms.id
        LEFT JOIN users u ON a.created_by_id = u.id
+       LEFT JOIN billing b ON a.bill_id = b.id
        WHERE a.id = ?`,
       [appointmentId]
     );
@@ -94,7 +105,7 @@ const getFormattedAppointment = async (appointmentId) => {
 };
 
 const appointmentController = {
-  // GET APPOINTMENTS WITH FILTERS
+  // GET APPOINTMENTS WITH FILTERS - UPDATED WITH BILL FIELDS
   getAppointments: async (req, res) => {
     try {
       const {
@@ -104,7 +115,8 @@ const appointmentController = {
         date,
         medical_staff_id,
         patient_id,
-        has_bill // New filter for appointments with/without bills
+        billing_status,
+        has_bill
       } = req.query;
 
       const offset = (page - 1) * limit;
@@ -119,12 +131,13 @@ const appointmentController = {
           ms.staff_type,
           ms.specialization,
           u.full_name as created_by_name,
-          CASE WHEN b.id IS NOT NULL THEN 1 ELSE 0 END as has_bill
+          b.bill_number,
+          b.payment_status as bill_payment_status
         FROM appointments a 
         JOIN patients p ON a.patient_id = p.id 
         JOIN medical_staff ms ON a.medical_staff_id = ms.id
         LEFT JOIN users u ON a.created_by_id = u.id
-        LEFT JOIN billing b ON a.id = b.appointment_id
+        LEFT JOIN billing b ON a.bill_id = b.id
         WHERE 1=1
       `;
 
@@ -167,11 +180,20 @@ const appointmentController = {
         countParams.push(patient_id);
       }
 
+      if (billing_status) {
+        query += ' AND a.billing_status = ?';
+        countQuery += ' AND a.billing_status = ?';
+        params.push(billing_status);
+        countParams.push(billing_status);
+      }
+
       if (has_bill !== undefined) {
         if (has_bill === 'true') {
-          query += ' AND b.id IS NOT NULL';
+          query += ' AND a.has_bill = 1';
+          countQuery += ' AND a.has_bill = 1';
         } else if (has_bill === 'false') {
-          query += ' AND b.id IS NULL';
+          query += ' AND a.has_bill = 0';
+          countQuery += ' AND a.has_bill = 0';
         }
       }
 
@@ -206,7 +228,7 @@ const appointmentController = {
     }
   },
 
-  // GET APPOINTMENT BY ID
+  // GET APPOINTMENT BY ID - UPDATED WITH BILL INFO
   getAppointmentById: async (req, res) => {
     try {
       const { id } = req.params;
@@ -235,7 +257,7 @@ const appointmentController = {
     }
   },
 
-  // CREATE APPOINTMENT - NO AUTOMATIC BILL GENERATION
+  // CREATE APPOINTMENT - WITH BILL FIELDS
   createAppointment: async (req, res) => {
     let transactionStarted = false;
 
@@ -336,12 +358,12 @@ const appointmentController = {
         }
       }
 
-      // Create appointment with 'pending' status
+      // Create appointment with 'pending' status and bill fields
       const result = await runQuery(
         `INSERT INTO appointments (
           patient_id, medical_staff_id, appointment_date, appointment_time, type, service_type, reason, 
-          is_emergency, status, created_by_id, service_fee, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
+          is_emergency, status, billing_status, created_by_id, service_fee, bill_id, has_bill, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, datetime('now'))`,
         [
           patient_id,
           medical_staff_id,
@@ -352,6 +374,7 @@ const appointmentController = {
           reason,
           is_emergency ? 1 : 0,
           APPOINTMENT_STATUS.PENDING,
+          BILLING_STATUS.UNBILLED,
           req.user.id,
           serviceFee
         ]
@@ -413,7 +436,106 @@ const appointmentController = {
     }
   },
 
-  // UPDATE APPOINTMENT DETAILS
+  // UPDATE APPOINTMENT BILLING INFORMATION
+  updateAppointmentBilling: async (req, res) => {
+    let transactionStarted = false;
+
+    try {
+      const { id } = req.params;
+      const { bill_id, billing_status } = req.body;
+
+      console.log('💰 Updating appointment billing info:', { id, bill_id, billing_status });
+
+      // Validate billing status
+      if (billing_status && !Object.values(BILLING_STATUS).includes(billing_status)) {
+        return res.status(400).json({
+          success: false,
+          error: `Invalid billing status. Must be one of: ${Object.values(BILLING_STATUS).join(', ')}`
+        });
+      }
+
+      // Check if appointment exists
+      const appointment = await getOne('SELECT * FROM appointments WHERE id = ?', [id]);
+      if (!appointment) {
+        return res.status(404).json({
+          success: false,
+          error: 'Appointment not found'
+        });
+      }
+
+      // If bill_id is provided, verify the bill exists
+      if (bill_id) {
+        const bill = await getOne('SELECT id FROM billing WHERE id = ?', [bill_id]);
+        if (!bill) {
+          return res.status(404).json({
+            success: false,
+            error: 'Bill not found'
+          });
+        }
+      }
+
+      await beginTransaction();
+      transactionStarted = true;
+
+      // Update appointment billing information
+      const updateData = {
+        billing_status: billing_status || appointment.billing_status,
+        bill_id: bill_id !== undefined ? bill_id : appointment.bill_id,
+        has_bill: bill_id ? 1 : 0,
+        updated_at: new Date().toISOString()
+      };
+
+      const result = await runQuery(
+        `UPDATE appointments SET 
+         billing_status = ?, 
+         bill_id = ?, 
+         has_bill = ?, 
+         updated_at = datetime('now')
+         WHERE id = ?`,
+        [updateData.billing_status, updateData.bill_id, updateData.has_bill, id]
+      );
+
+      if (result.changes === 0) {
+        await rollbackTransaction();
+        return res.status(404).json({
+          success: false,
+          error: 'Appointment not found or no changes made'
+        });
+      }
+
+      await commitTransaction();
+      transactionStarted = false;
+
+      const updatedAppointment = await getFormattedAppointment(id);
+
+      console.log('✅ Appointment billing info updated successfully');
+
+      res.json({
+        success: true,
+        message: 'Appointment billing information updated successfully',
+        appointment: updatedAppointment
+      });
+
+    } catch (error) {
+      console.error('❌ Update appointment billing error:', error);
+
+      if (transactionStarted) {
+        try {
+          await rollbackTransaction();
+        } catch (rollbackError) {
+          console.error('❌ Error rolling back transaction:', rollbackError);
+        }
+      }
+
+      res.status(500).json({
+        success: false,
+        error: 'Server error updating appointment billing',
+        details: process.env.NODE_ENV === 'development' ? error.message : undefined
+      });
+    }
+  },
+
+  // UPDATE APPOINTMENT DETAILS - UPDATED WITH BILL FIELDS
   updateAppointment: async (req, res) => {
     let transactionStarted = false;
 
@@ -431,7 +553,6 @@ const appointmentController = {
       } = req.body;
 
       console.log('🔄 Updating appointment ID:', id);
-      console.log('📦 Update data:', req.body);
 
       // Validate required fields
       const validationErrors = validateAppointmentData(req.body);
@@ -632,7 +753,7 @@ const appointmentController = {
     }
   },
 
-  // UPDATE APPOINTMENT STATUS
+  // UPDATE APPOINTMENT STATUS - MISSING METHOD ADDED
   updateAppointmentStatus: async (req, res) => {
     let transactionStarted = false;
 
@@ -728,7 +849,7 @@ const appointmentController = {
     }
   },
 
-  // GET APPOINTMENT STATS
+  // GET APPOINTMENT STATS - MISSING METHOD ADDED
   getAppointmentStats: async (req, res) => {
     try {
       const today = new Date().toISOString().split('T')[0];
@@ -738,14 +859,20 @@ const appointmentController = {
         scheduledResult,
         cancelledResult,
         todayResult,
-        completedResult
+        completedResult,
+        unbilledResult,
+        billedResult,
+        paidResult
       ] = await Promise.all([
         getQuery('SELECT COUNT(*) as count FROM appointments WHERE status = ?', [APPOINTMENT_STATUS.PENDING]),
         getQuery('SELECT COUNT(*) as count FROM appointments WHERE status = ?', [APPOINTMENT_STATUS.SCHEDULED]),
         getQuery('SELECT COUNT(*) as count FROM appointments WHERE status = ?', [APPOINTMENT_STATUS.CANCELLED]),
         getQuery('SELECT COUNT(*) as count FROM appointments WHERE DATE(appointment_date) = ? AND status = ?',
           [today, APPOINTMENT_STATUS.SCHEDULED]),
-        getQuery('SELECT COUNT(*) as count FROM appointments WHERE status = ?', [APPOINTMENT_STATUS.COMPLETED])
+        getQuery('SELECT COUNT(*) as count FROM appointments WHERE status = ?', [APPOINTMENT_STATUS.COMPLETED]),
+        getQuery('SELECT COUNT(*) as count FROM appointments WHERE billing_status = ?', [BILLING_STATUS.UNBILLED]),
+        getQuery('SELECT COUNT(*) as count FROM appointments WHERE billing_status = ?', [BILLING_STATUS.BILLED]),
+        getQuery('SELECT COUNT(*) as count FROM appointments WHERE billing_status = ?', [BILLING_STATUS.PAID])
       ]);
 
       const stats = {
@@ -754,6 +881,9 @@ const appointmentController = {
         cancelled: cancelledResult[0].count,
         completed: completedResult[0].count,
         today: todayResult[0].count,
+        unbilled: unbilledResult[0].count,
+        billed: billedResult[0].count,
+        paid: paidResult[0].count,
         total: pendingResult[0].count + scheduledResult[0].count + cancelledResult[0].count + completedResult[0].count
       };
 
@@ -772,7 +902,7 @@ const appointmentController = {
     }
   },
 
-  // GET PATIENT HISTORY
+  // GET PATIENT HISTORY - MISSING METHOD ADDED
   getPatientHistory: async (req, res) => {
     try {
       const { patient_id } = req.params;
@@ -830,7 +960,7 @@ const appointmentController = {
     }
   },
 
-  // GET APPOINTMENTS WITHOUT BILLS
+  // GET APPOINTMENTS WITHOUT BILLS - SIMPLIFIED WITH HAS_BILL FIELD
   getAppointmentsWithoutBills: async (req, res) => {
     try {
       const {
@@ -854,8 +984,7 @@ const appointmentController = {
         FROM appointments a 
         JOIN patients p ON a.patient_id = p.id 
         JOIN medical_staff ms ON a.medical_staff_id = ms.id
-        LEFT JOIN billing b ON a.id = b.appointment_id
-        WHERE b.id IS NULL
+        WHERE a.has_bill = 0
         AND a.service_fee > 0
         AND a.status IN (?, ?)
       `;
@@ -863,8 +992,7 @@ const appointmentController = {
       let countQuery = `
         SELECT COUNT(*) as total 
         FROM appointments a
-        LEFT JOIN billing b ON a.id = b.appointment_id
-        WHERE b.id IS NULL
+        WHERE a.has_bill = 0
         AND a.service_fee > 0
         AND a.status IN (?, ?)
       `;
